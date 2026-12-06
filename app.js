@@ -39,7 +39,6 @@
     state.mode = mode;
     $('tabExpense').setAttribute('aria-selected', mode === 'expense' ? 'true' : 'false');
     $('tabMeal').setAttribute('aria-selected', mode === 'meal' ? 'true' : 'false');
-    $('title').textContent = mode === 'meal' ? '食事を入力' : '支出を入力';
     document.title = mode === 'meal' ? '食事を入力' : '支出を入力';
     show($('expenseTop'), mode === 'expense'); show($('expenseBottom'), mode === 'expense'); show($('mealFields'), mode === 'meal');
     $('photoLabel').textContent = mode === 'meal' ? '食事の写真（任意）' : '領収書の写真（任意）';

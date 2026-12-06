@@ -2,43 +2,56 @@
 @media (prefers-color-scheme: dark) { :root { --bg:#111315; --card:#1b1e21; --text:#eceef1; --sub:#a3aab5; --line:#343a42; --danger:#ff7a6b; --ok:#5ed07a; } }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
-body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",Meiryo,sans-serif; font-size:16px; line-height:1.55; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",Meiryo,sans-serif; font-size:16px; line-height:1.4; }
 main { max-width:520px; margin:0 auto; padding:16px 16px calc(24px + env(safe-area-inset-bottom)); }
 h1 { font-size:20px; margin:4px 0 14px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:6px 16px 16px; }
-label, .label { display:block; font-weight:700; font-size:15px; margin:14px 0 6px; }
-select, input[type=text], input[type=date], input[type=password] { width:100%; min-height:48px; padding:10px 12px; font-size:16px; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:10px; appearance:none; -webkit-appearance:none; font-family:inherit; }
-select { background-image:linear-gradient(45deg,transparent 50%,var(--sub) 50%),linear-gradient(135deg,var(--sub) 50%,transparent 50%); background-position:calc(100% - 20px) 21px,calc(100% - 14px) 21px; background-size:6px 6px,6px 6px; background-repeat:no-repeat; padding-right:36px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:8px 14px 14px; }
+label, .label { display:block; font-weight:700; font-size:14px; margin:10px 0 4px; }
+select, input[type=text], input[type=date], input[type=password] { width:100%; min-height:44px; padding:8px 12px; font-size:16px; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:10px; appearance:none; -webkit-appearance:none; font-family:inherit; }
+select { background-image:linear-gradient(45deg,transparent 50%,var(--sub) 50%),linear-gradient(135deg,var(--sub) 50%,transparent 50%); background-position:calc(100% - 20px) 19px,calc(100% - 14px) 19px; background-size:6px 6px,6px 6px; background-repeat:no-repeat; padding-right:36px; }
 input:focus, select:focus, button:focus-visible { outline:3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset:1px; }
 .amount-wrap { position:relative; }
-.amount-wrap span { position:absolute; left:14px; top:11px; font-size:18px; color:var(--sub); }
-.amount-wrap input { padding-left:34px; font-size:20px; font-variant-numeric:tabular-nums; }
-.hint { color:var(--sub); font-size:13px; margin:6px 0 0; min-height:1.2em; }
-.row { display:flex; gap:10px; }
+.amount-wrap span { position:absolute; left:14px; top:9px; font-size:16px; color:var(--sub); }
+.amount-wrap input { padding-left:34px; font-size:16px; font-variant-numeric:tabular-nums; }
+.hint { color:var(--sub); font-size:12px; margin:4px 0 0; }
+.hint:empty { display:none; }
+.row { display:flex; gap:8px; }
 .row > button { flex:1; white-space:nowrap; padding-left:6px; padding-right:6px; font-size:15px; }
-button { font-family:inherit; font-size:16px; min-height:48px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:10px 14px; cursor:pointer; }
-button.primary { width:100%; margin-top:18px; min-height:54px; font-size:17px; font-weight:700; background:var(--accent); border-color:var(--accent); color:#fff; }
+button { font-family:inherit; font-size:16px; min-height:44px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--text); padding:8px 14px; cursor:pointer; }
+button.primary { width:100%; margin-top:0; min-height:48px; font-size:17px; font-weight:700; background:var(--accent); border-color:var(--accent); color:#fff; }
 button.primary:active { background:var(--accent-d); }
 button:disabled { opacity:.55; cursor:not-allowed; }
 button.link { border:none; background:none; color:var(--sub); text-decoration:underline; min-height:36px; padding:4px 0; }
-#preview { display:flex; gap:12px; align-items:center; margin-top:10px; }
-#preview img { width:88px; height:88px; object-fit:cover; border-radius:10px; border:1px solid var(--line); }
-.check { display:flex; align-items:center; gap:10px; margin-top:16px; font-weight:400; }
-.check input { width:22px; height:22px; accent-color:var(--accent); }
-.msg { margin-top:14px; padding:12px 14px; border-radius:10px; white-space:pre-wrap; font-size:15px; }
+#preview { display:flex; gap:12px; align-items:center; margin-top:8px; }
+#preview img { width:72px; height:72px; object-fit:cover; border-radius:10px; border:1px solid var(--line); }
+.check { display:flex; align-items:center; gap:10px; margin-top:10px; margin-bottom:2px; font-weight:400; font-size:14px; min-height:44px; }
+.check input { width:22px; height:22px; flex:none; accent-color:var(--accent); }
+.msg { margin-top:8px; padding:10px 12px; border-radius:10px; white-space:pre-wrap; font-size:14px; }
 .msg.err { background:color-mix(in srgb, var(--danger) 12%, transparent); color:var(--danger); border:1px solid color-mix(in srgb, var(--danger) 40%, transparent); }
 .msg.ok { background:color-mix(in srgb, var(--ok) 12%, transparent); color:var(--text); border:1px solid color-mix(in srgb, var(--ok) 45%, transparent); }
 .msg.busy { background:var(--bg); border:1px dashed var(--line); color:var(--sub); }
 .msg h2 { margin:0 0 6px; font-size:16px; color:var(--ok); }
-.note { color:var(--sub); font-size:14px; }
+.note { color:var(--sub); font-size:13px; }
 [hidden] { display:none !important; }
 
-.seg { display:flex; gap:0; margin:0 0 14px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:4px; }
+.seg { display:flex; gap:0; margin:0 0 8px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:3px; }
 .seg button { flex:1; border:none; background:none; min-height:44px; border-radius:9px; font-weight:700; color:var(--sub); }
 .seg button[aria-selected=true] { background:var(--accent); color:#fff; }
 .seg button:disabled { opacity:.6; }
-.est { margin-top:14px; padding:14px; border-radius:12px; background:var(--bg); border:1px solid var(--line); }
-.est .big { font-size:26px; font-weight:800; font-variant-numeric:tabular-nums; }
+.est { margin-top:8px; padding:10px 12px; border-radius:12px; background:var(--bg); border:1px solid var(--line); }
+.est .big { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; }
 .est .tag { display:inline-block; font-size:12px; font-weight:700; padding:2px 8px; border-radius:20px; background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--text); vertical-align:middle; margin-left:6px; }
-.est .sub { color:var(--sub); font-size:14px; margin-top:4px; }
-.est .name { font-size:14px; margin-bottom:2px; }
+.est .sub { color:var(--sub); font-size:13px; margin-top:2px; }
+.est .name { font-size:13px; margin-bottom:2px; }
+
+/* LIFF の Tall シート（見える高さ 約631px）向け：見出しはシート側にあるのでページ内では出さない。送信は画面下に固定。 */
+html:has(body.sheet) { height:100% !important; }
+body.sheet { height:100% !important; min-height:100%; overflow:hidden; display:flex; flex-direction:column; }
+body.sheet main { flex:1; display:flex; flex-direction:column; min-height:0; width:100%; padding:8px 12px 0; }
+body.sheet #boot { margin:4px 0 8px; }
+body.sheet .seg { flex:none; }
+body.sheet form.card { flex:1; display:flex; flex-direction:column; min-height:0; overflow:hidden; padding:0; border:none; background:transparent; border-radius:0; }
+body.sheet .fields { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding:0 2px 8px; }
+body.sheet .fields > :first-child, body.sheet .fields > :first-child label:first-child { margin-top:0; }
+body.sheet .foot { flex:none; position:sticky; bottom:0; z-index:2; background:var(--bg); padding:8px 2px calc(8px + env(safe-area-inset-bottom)); box-shadow:0 -6px 16px color-mix(in srgb, var(--bg) 70%, transparent); }
+body.sheet #actions { margin-top:8px; }
