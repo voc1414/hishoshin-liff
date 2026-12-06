@@ -15,6 +15,7 @@
     <button type="button" id="tabExpense" role="tab" aria-selected="true">支出</button>
     <button type="button" id="tabMeal" role="tab" aria-selected="false">食事</button>
     <button type="button" id="tabEdit" role="tab" aria-selected="false">修正</button>
+    <button type="button" id="tabSummary" role="tab" aria-selected="false">まとめ</button>
   </div>
 
   <form id="form" class="card" novalidate hidden autocomplete="off">
@@ -83,6 +84,10 @@
 
   <section id="editWrap" class="editwrap" hidden>
     <div id="listView" class="listview">
+      <div id="freeeBar" class="freeebar" hidden>
+        <p id="freeeBarNote" class="freee-note"></p>
+        <button type="button" id="freeeOpen" class="primary"></button>
+      </div>
       <div class="subseg" role="tablist" aria-label="一覧の種類">
         <button type="button" id="lsExpense" role="tab" aria-selected="true">支出</button>
         <button type="button" id="lsMeal" role="tab" aria-selected="false">食事</button>
@@ -90,6 +95,27 @@
       <p id="listNote" class="note"></p>
       <ul id="recList" class="reclist"></ul>
     </div>
+
+    <section id="freeeView" class="editview freeeview" hidden>
+      <div class="fields">
+        <p class="edit-title">freeeに送る前の確認</p>
+        <p id="fNote" class="note"></p>
+        <div id="fWarn" class="freee-warn" hidden></div>
+        <div id="fMonths"></div>
+      </div>
+      <div class="foot">
+        <div id="fMsg" class="msg" role="status" aria-live="polite" hidden></div>
+        <p id="fChatNote" class="note" hidden></p>
+        <div id="fButtons">
+          <button id="fGo" type="button" class="primary">確定して送る</button>
+          <div class="row" style="margin-top:8px"><button type="button" id="fReload" hidden>確かめ直す</button><button type="button" id="fBack">やめる（一覧へ戻る）</button></div>
+        </div>
+        <div id="fDone" class="row" hidden>
+          <button type="button" id="fList">一覧へ戻る</button>
+          <button type="button" id="fClose">閉じる</button>
+        </div>
+      </div>
+    </section>
 
     <form id="editView" class="editview" novalidate autocomplete="off" hidden>
       <div class="fields">
@@ -118,9 +144,29 @@
           <p class="hint">内容を変えると、栄養の目安を計算し直します。</p>
         </div>
         <p id="eHint" class="hint"></p>
+        <div id="ePhoto">
+          <span class="label" id="ePhotoLabel">写真</span>
+          <div class="thumbs">
+            <figure id="eCurBox" hidden><img id="eThumbCur" alt="いまの写真"><figcaption id="eCurCap">いまの写真</figcaption></figure>
+            <figure id="eNewBox" hidden><img id="eThumbNew" alt="新しい写真"><figcaption>新しい写真</figcaption></figure>
+          </div>
+          <div id="ePhotoInfo" class="note" hidden></div>
+          <div class="row" id="ePhotoBtns">
+            <button type="button" id="eBtnCamera">カメラで撮る</button>
+            <button type="button" id="eBtnLibrary">アルバムから選ぶ</button>
+          </div>
+          <input id="eFileCamera" type="file" accept="image/*" capture="environment" hidden>
+          <input id="eFileLibrary" type="file" accept="image/*" hidden>
+          <button type="button" id="eBtnRemove" class="link" hidden>新しい写真を取り消す</button>
+          <p id="ePhotoHint" class="hint"></p>
+        </div>
       </div>
       <div class="foot">
         <div id="eMsg" class="msg" role="status" aria-live="polite" hidden></div>
+        <div id="eSuggest" class="suggest" hidden>
+          <div id="eSuggestText" class="note"></div>
+          <div class="row"><button type="button" id="eApply">この目安に更新する</button><button type="button" id="eKeep">今のままにする</button></div>
+        </div>
         <p id="eChatNote" class="note" hidden></p>
         <div id="eButtons">
           <button id="eSave" type="submit" class="primary">保存する</button>
@@ -137,6 +183,28 @@
       </div>
     </form>
   </section>
+  <section id="summaryWrap" class="summarywrap" hidden>
+    <div class="subseg" role="tablist" aria-label="期間">
+      <button type="button" id="smToday" role="tab" aria-selected="true">今日</button>
+      <button type="button" id="smWeek" role="tab" aria-selected="false">今週</button>
+      <button type="button" id="smMonth" role="tab" aria-selected="false">今月</button>
+      <button type="button" id="smRange" role="tab" aria-selected="false">指定期間</button>
+    </div>
+    <div id="smRangeBox" class="smrange" hidden>
+      <div class="smdates">
+        <div><label for="smFrom">開始日</label><input id="smFrom" type="date"></div>
+        <div><label for="smTo">終了日</label><input id="smTo" type="date"></div>
+      </div>
+      <button type="button" id="smGo" class="primary">この期間で集計する</button>
+    </div>
+    <div id="smErr" class="msg err" role="alert" aria-live="assertive" hidden></div>
+    <div class="smbody">
+      <p id="smPeriod" class="smperiod"></p>
+      <p id="smNote" class="note"></p>
+      <div id="smCards"></div>
+    </div>
+  </section>
+
 </main>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script src="config.js"></script>

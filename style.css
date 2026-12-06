@@ -84,3 +84,57 @@ button.danger { color:var(--danger); border-color:color-mix(in srgb, var(--dange
 button.danger.solid { background:var(--danger); border-color:var(--danger); color:#fff; font-weight:700; }
 .confirm-text { margin:0 0 8px; font-size:15px; font-weight:700; }
 .confirm-text .note { font-weight:400; }
+.thumbs { display:flex; gap:12px; margin:2px 0 6px; }
+.thumbs figure { margin:0; width:84px; }
+.thumbs img { display:block; width:72px; height:72px; object-fit:cover; border-radius:10px; border:1px solid var(--line); background:var(--bg); }
+.thumbs figcaption { font-size:11px; color:var(--sub); margin-top:2px; }
+.thumbs img.ph { display:flex; align-items:center; justify-content:center; }
+#ePhoto .row > button { min-height:40px; }
+#ePhoto #ePhotoInfo { margin:0 0 6px; }
+.suggest { margin:0 0 8px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--card); }
+.suggest .note { margin:0 0 6px; white-space:pre-wrap; }
+.suggest .row > button { min-height:40px; font-size:14px; }
+
+/* freee連携：月初の「確定」ボタン（一覧の上）と、確認画面 */
+.freeebar { flex:none; margin:2px 0 8px; padding:10px 12px; border:1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); border-radius:12px; background:color-mix(in srgb, var(--accent) 10%, var(--card)); }
+.freeebar .freee-note { margin:0 0 8px; font-size:14px; font-weight:700; }
+.freeebar.warn { border-color:color-mix(in srgb, var(--danger) 45%, var(--line)); background:color-mix(in srgb, var(--danger) 8%, var(--card)); }
+.freeebar.warn .freee-note { margin:0; font-weight:400; font-size:13px; }
+.freeebar button.primary { min-height:46px; font-size:16px; }
+.fmonth { margin:8px 0 10px; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--card); }
+.fmonth h3 { margin:0 0 6px; font-size:16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.fmonth .tag { font-size:11px; font-weight:700; padding:1px 8px; border-radius:20px; background:color-mix(in srgb, var(--sub) 18%, transparent); color:var(--text); }
+.fbiz { display:flex; align-items:baseline; gap:8px; padding:5px 0; border-top:1px solid var(--line); font-size:14px; }
+.fbiz:first-of-type { border-top:none; }
+.fbiz .name { font-weight:700; min-width:4.5em; }
+.fbiz .sum { margin-left:auto; text-align:right; font-variant-numeric:tabular-nums; }
+.fbiz .sum b { font-size:16px; }
+.fbiz .sub { display:block; font-size:12px; color:var(--sub); font-weight:400; }
+.fmonth .fx { font-size:12px; color:var(--sub); margin:4px 0 0; }
+.freee-warn { margin:8px 0; padding:8px 10px; border-radius:10px; font-size:13px; white-space:pre-wrap; border:1px solid color-mix(in srgb, var(--danger) 40%, var(--line)); background:color-mix(in srgb, var(--danger) 8%, transparent); }
+.freee-info { margin:6px 0 0; font-size:12px; color:var(--sub); }
+
+.freeeview .fields { padding-top:2px; }
+.freeebar .freee-note { white-space:pre-wrap; }
+
+/* まとめ（?mode=summary）。期間のタブ・5枚のカード。カードだけがスクロールする。 */
+.summarywrap { flex:1; display:flex; flex-direction:column; min-height:0; }
+.summarywrap .smrange { flex:none; margin:2px 0 4px; }
+.smdates { display:flex; gap:8px; }
+.smdates > div { flex:1; min-width:0; }
+.smdates label { margin-top:4px; }
+.smrange button.primary { margin-top:8px; min-height:44px; font-size:16px; }
+.summarywrap > .msg { flex:none; margin:6px 0 0; }
+.smbody { flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding:0 2px 12px; }
+.smperiod { margin:6px 0 0; font-size:15px; font-weight:700; }
+.smperiod:empty { display:none; }
+.smbody .note { margin:2px 0 4px; }
+.smbody .note:empty { display:none; }
+.smcard { margin:8px 0; padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:var(--card); }
+.smcard h3 { margin:0 0 2px; font-size:14px; font-weight:700; color:var(--sub); display:flex; align-items:center; gap:8px; }
+.smcard .tag { font-size:12px; font-weight:700; padding:1px 8px; border-radius:20px; background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--text); }
+.smcard .val { font-size:26px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1.3; }
+.smcard.muted .val { font-size:20px; font-weight:700; color:var(--sub); }
+.smcard .sub { margin:4px 0 0; font-size:12px; color:var(--sub); white-space:pre-wrap; }
+.smparts { display:flex; flex-wrap:wrap; gap:2px 14px; margin:6px 0 0; font-size:13px; font-variant-numeric:tabular-nums; }
+.smparts span b { font-weight:700; }

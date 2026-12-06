@@ -1,5 +1,5 @@
 /* app.js — 支出・食事フォームの動き。LIFF の初期化 → 入力 → 写真の縮小 → 受け口へ送信。
- * 上のタブで 支出／食事 を切り替える。?mode=meal で食事から開く（リッチメニューの「食事」ボタン用）。 */
+ * 上のタブで 支出／食事／修正／まとめ を切り替える。?mode=meal で食事から、?mode=summary で「まとめ」から開く（リッチメニューのボタン用）。 */
 (function () {
   'use strict';
   var CFG = window.HS_CONFIG || {};
@@ -34,13 +34,15 @@
 
   function setMode(mode, opts) {
     opts = opts || {};
-    if (mode !== 'expense' && mode !== 'meal' && mode !== 'edit') mode = 'expense';
+    if (mode !== 'expense' && mode !== 'meal' && mode !== 'edit' && mode !== 'summary') mode = 'expense';
     var changed = mode !== state.mode;
     state.mode = mode;
     $('tabExpense').setAttribute('aria-selected', mode === 'expense' ? 'true' : 'false');
     $('tabMeal').setAttribute('aria-selected', mode === 'meal' ? 'true' : 'false');
     $('tabEdit').setAttribute('aria-selected', mode === 'edit' ? 'true' : 'false');
-    show($('form'), mode !== 'edit'); show($('editWrap'), mode === 'edit');
+    $('tabSummary').setAttribute('aria-selected', mode === 'summary' ? 'true' : 'false');
+    show($('form'), mode !== 'edit' && mode !== 'summary'); show($('editWrap'), mode === 'edit'); show($('summaryWrap'), mode === 'summary');
+    if (mode === 'summary') { document.title = 'まとめ'; if (changed || opts.force) clearMsg(); showSummary(); return; }
     if (mode === 'edit') { document.title = '記録を修正'; if (changed || opts.force) { clearMsg(); showList(); } return; }
     document.title = mode === 'meal' ? '食事を入力' : '支出を入力';
     show($('expenseTop'), mode === 'expense'); show($('expenseBottom'), mode === 'expense'); show($('mealFields'), mode === 'meal');
@@ -91,7 +93,7 @@
 
   function setBusy(on) {
     state.busy = on; $('submit').disabled = on; $('submit').textContent = on ? '送信中…' : '記録する';
-    $('tabExpense').disabled = on; $('tabMeal').disabled = on; $('tabEdit').disabled = on;
+    $('tabExpense').disabled = on; $('tabMeal').disabled = on; $('tabEdit').disabled = on; $('tabSummary').disabled = on;
   }
 
   function submit(ev) {
@@ -150,17 +152,17 @@
   }
 
   // ====================== 修正・削除 ======================
-  var ed = { list: { expenses: [], meals: [] }, tab: 'expense', rec: null, kind: 'expense', busy: false, req: null, sig: '', loaded: false };
+  var ed = { list: { expenses: [], meals: [] }, tab: 'expense', rec: null, kind: 'expense', busy: false, req: null, sig: '', loaded: false, image: null, imageKey: '', sug: null };
   var fmtDate = function (d) { return parseInt(d.slice(5, 7), 10) + '/' + parseInt(d.slice(8, 10), 10); };
   function eMsg(kind, text, title) {
     var m = $('eMsg'); m.className = 'msg ' + kind; m.textContent = '';
     if (title) { var h = document.createElement('h2'); h.textContent = title; m.appendChild(h); }
     m.appendChild(document.createTextNode(text)); show(m, true);
   }
-  function eBusy(on) { ed.busy = on; ['eSave', 'eDelete', 'eBack', 'eYes', 'eNo'].forEach(function (i) { $(i).disabled = on; }); $('tabExpense').disabled = on; $('tabMeal').disabled = on; $('tabEdit').disabled = on; $('eSave').textContent = on ? '送信中…' : '保存する'; }
+  function eBusy(on) { ed.busy = on; ['eSave', 'eDelete', 'eBack', 'eYes', 'eNo', 'eBtnCamera', 'eBtnLibrary', 'eBtnRemove', 'eApply', 'eKeep'].forEach(function (i) { $(i).disabled = on; }); $('tabExpense').disabled = on; $('tabMeal').disabled = on; $('tabEdit').disabled = on; $('tabSummary').disabled = on; $('eSave').textContent = on ? '送信中…' : '保存する'; }
 
   function showList() {
-    show($('editView'), false); show($('listView'), true); ed.rec = null;
+    show($('editView'), false); show($('freeeView'), false); show($('listView'), true); show($('freeeBar'), false); ed.rec = null;
     $('lsExpense').setAttribute('aria-selected', ed.tab === 'expense' ? 'true' : 'false'); $('lsMeal').setAttribute('aria-selected', ed.tab === 'meal' ? 'true' : 'false');
     var ul = $('recList'); ul.textContent = '';
     $('listNote').textContent = '読み込んでいます…';
@@ -168,7 +170,7 @@
     if (!tok) { $('listNote').textContent = 'ログイン情報を取得できませんでした。LINEのメニューから開き直してください。'; return; }
     HS.post(CFG.RECEIVER_URL, HS.buildListPayload(tok, 14)).then(function (r) {
       if (!(r && r.ok)) { $('listNote').textContent = (r && r.network) ? '通信がうまくいきませんでした。もう一度「修正」タブを押してください。' : ((r && r.message) || '読み込めませんでした。'); return; }
-      ed.list = { expenses: r.expenses || [], meals: r.meals || [] }; ed.loaded = true; renderList();
+      ed.list = { expenses: r.expenses || [], meals: r.meals || [] }; ed.loaded = true; renderList(); renderFreeeBar(r.freee);
     });
   }
   function renderList() {
@@ -190,8 +192,150 @@
     });
   }
 
+  // ====================== freee連携（月初の「確定」） ======================
+  // 受け口が freee 連携を有効にしていないとき、一覧の返事に freee は付かず、ここは何も出ない。
+  var fz = { pv: null, busy: false, req: null, sig: '' };
+  var YEN = function (n) { return Number(n).toLocaleString('ja-JP') + '円'; };
+  function fMsg(kind, text, title) {
+    var m = $('fMsg'); m.className = 'msg ' + kind; m.textContent = '';
+    if (title) { var h = document.createElement('h2'); h.textContent = title; m.appendChild(h); }
+    m.appendChild(document.createTextNode(text)); show(m, true);
+  }
+  function fBusy(on) { fz.busy = on; ['fGo', 'fBack', 'fReload', 'fList'].forEach(function (i) { $(i).disabled = on; }); $('tabExpense').disabled = on; $('tabMeal').disabled = on; $('tabEdit').disabled = on; $('tabSummary').disabled = on; $('fGo').textContent = on ? '送信中…' : '確定して送る'; }
+  function renderFreeeBar(fr) {
+    var b = HS.freeeBar(fr), bar = $('freeeBar');
+    if (!b) { show(bar, false); return; }
+    show(bar, true); bar.classList.toggle('warn', !b.button);
+    $('freeeBarNote').textContent = b.note ? b.note + (b.warn ? '\n' + b.warn : '') : b.warn;
+    show($('freeeOpen'), !!b.button); $('freeeOpen').textContent = b.button;
+  }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function renderFreeePreview(pv) {
+    var wrap = $('fMonths'), names = { corp: '法人', indiv: '個人事業' }, warn = [], block = false, usedBiz = { corp: false, indiv: false };
+    wrap.textContent = '';
+    $('fNote').textContent = pv.months.length ? 'この内容でfreeeに送ります。件数と合計を確かめてから押してください。確定したあとは、取り消せません。' : '送るものはありません。';
+    pv.months.forEach(function (m) {
+      var card = el('div', 'fmonth'), h = el('h3', '', m.label);
+      if (m.confirmedBefore) h.appendChild(el('span', 'tag', '未確定の分があります'));
+      card.appendChild(h);
+      ['corp', 'indiv'].forEach(function (b) {
+        var x = m[b]; if (!x.count) return; usedBiz[b] = true;
+        var row = el('div', 'fbiz'), nm = el('span', 'name', names[b]), sum = el('span', 'sum');
+        var big = el('b', '', x.count + '件・' + YEN(x.total)); sum.appendChild(big);
+        sum.appendChild(el('span', 'sub', '写真 ' + x.photos + '枚' + (x.retry ? '／うち止まっていた分 ' + x.retry + '件' : '')));
+        row.appendChild(nm); row.appendChild(sum); card.appendChild(row);
+      });
+      if (m.excluded) card.appendChild(el('p', 'fx', 'プライベート・家族 ' + m.excluded + '件は、送りません。'));
+      var acc = Object.keys(m.accounts || {}).map(function (k) { var p = k.split('|'); return (names[p[0]] || '') + '：' + p[1] + ' ' + m.accounts[k] + '件'; });
+      if (acc.length) card.appendChild(el('p', 'fx', '勘定科目の振り分け（推定）：' + acc.join('、')));
+      wrap.appendChild(card);
+    });
+    ['corp', 'indiv'].forEach(function (b) {
+      if (!usedBiz[b]) return;
+      var a = pv.auth[b];
+      if (a !== 'ok') { block = true; warn.push(names[b] + '：' + (a === 'noauth' ? 'freeeの認可がまだです' : a === 'auth' ? 'freeeの認可が切れています' : 'freeeにつながりませんでした') + '。佑馬さん本人が認可をやり直すまで、送れません。'); return; }
+      var lv = pv.live && pv.live[b]; if (lv && lv.live) warn.push(names[b] + '：本物の事業所です。' + (lv.allow ? '送ってよい件数の許可があります。' : '「本番に送ってよい」許可がまだないので、止まります。'));
+      var q = pv.quota && pv.quota[b]; if (!q || !q.need) return;
+      if (q.remaining == null) warn.push(names[b] + '：写真 ' + q.need + '枚を送ります。ファイルボックスの今月の残りは、分かりません（上限を超えたら、その行は止めます）。');
+      else warn.push(names[b] + '：写真 ' + q.need + '枚を送ります。ファイルボックスの今月の残りは ' + q.remaining + '枚です。' + (q.need > q.remaining ? '\n超える分の行は、写真なしでは送らず、止めます。' : ''));
+    });
+    $('fWarn').textContent = warn.join('\n'); show($('fWarn'), warn.length > 0);
+    $('fGo').disabled = !pv.months.length || block;
+  }
+  function openFreee() {
+    show($('listView'), false); show($('freeeView'), true); show($('fMsg'), false); show($('fChatNote'), false); show($('fDone'), false); show($('fButtons'), true); show($('fReload'), false); show($('fWarn'), false);
+    $('fMonths').textContent = ''; $('fNote').textContent = '読み込んでいます…'; $('fGo').disabled = true; fz.pv = null; fz.req = null; fz.sig = '';
+    var tok = idToken(); if (!tok) { $('fNote').textContent = 'ログイン情報を取得できませんでした。LINEのメニューから開き直してください。'; return; }
+    HS.post(CFG.RECEIVER_URL, HS.buildFreeePreviewPayload(tok), undefined, 90000).then(function (r) {
+      if (!(r && r.ok)) { $('fNote').textContent = (r && r.network) ? '通信がうまくいきませんでした。もう一度ためしてください。' : ((r && r.message) || '読み込めませんでした。'); show($('fReload'), true); return; }
+      fz.pv = r; renderFreeePreview(r);
+    });
+  }
+  function onFreeeGo() {
+    if (fz.busy || !fz.pv) return;
+    var tok = idToken(); if (!tok) { fMsg('err', 'ログイン情報を取得できませんでした。LINEのメニューから開き直してください。'); return; }
+    var expect = HS.freeeExpectOf(fz.pv), sig = JSON.stringify(expect);
+    if (sig !== fz.sig || !fz.req) { fz.sig = sig; fz.req = HS.newRequestId(); }          // 同じ内容の再送は同じ送信ID（二重に確定しない）
+    fBusy(true); fMsg('busy', 'freeeに送っています。件数が多いと数分かかります。このまま少しお待ちください…');
+    HS.post(CFG.RECEIVER_URL, HS.buildFreeeConfirmPayload(tok, fz.req, expect), undefined, 300000).then(function (r) {
+      fBusy(false);
+      if (r && r.ok) { freeeDone(r); return; }
+      if (r && r.network) { fMsg('err', '通信がうまくいきませんでした。どこまで送れたか分かりません。\nもう一度「確定して送る」を押してください（送れていない分だけ送り直し、二重には作りません）。'); show($('fReload'), true); return; }
+      fMsg('err', (r && r.message) || '送信できませんでした。');
+      show($('fReload'), true);
+    });
+  }
+  function freeeDone(r) {
+    var lines = [r.message || '送りました'], names = { corp: '法人', indiv: '個人事業' };
+    ['corp', 'indiv'].forEach(function (b) { var x = r.byBiz && r.byBiz[b]; if (x && (x.sent || x.stopped)) lines.push(names[b] + '：' + x.sent + '件送った、' + x.stopped + '件止まった'); });
+    fMsg(r.stopped ? 'err' : 'ok', lines.join('\n\n'), r.stopped ? '一部が止まりました' : '確定して送りました');
+    show($('fButtons'), false); show($('fDone'), true); $('fClose').hidden = !state.inClient; ed.loaded = false;
+    var note = $('fChatNote');
+    HS.sendNotice(window.liff, HS.confirmNoticeText(r.months)).then(function (res) {
+      note.textContent = res.sent ? 'トークにも結果を送りました（返事が届きます）。' : res.reason === 'external' ? 'LINEの外で開いているため、トークには送っていません。上の内容が結果です。' : 'トークへの確認は送れませんでした。上の内容が結果です。';
+      show(note, true);
+    });
+  }
+
+  // ---- 写真の追加・差し替え ----
+  function clearEPhoto() {
+    ed.image = null; ed.imageKey = ''; $('eFileCamera').value = ''; $('eFileLibrary').value = '';
+    show($('eNewBox'), false); $('eThumbNew').removeAttribute('src'); show($('eBtnRemove'), false); show($('ePhotoInfo'), false); $('ePhotoInfo').textContent = '';
+  }
+  /** 区分に応じて、写真の欄を出し分ける（保存しない区分では欄を隠して、理由を出す） */
+  function ePhotoRefresh() {
+    var meal = ed.kind === 'meal', use = $('eUse').value, can = meal || HS.saves(use);
+    show($('ePhotoBtns'), can);
+    if (!can) clearEPhoto();
+    $('ePhotoLabel').textContent = meal ? '食事の写真（追加・差し替え）' : '領収書の写真（追加・差し替え）';
+    $('ePhotoHint').textContent = meal ? '写真から栄養の目安を計算し直します（手で直した数字は上書きせず、提案として出します）。前の写真は消さずに残します。'
+      : can ? use + 'の領収書として、非公開のフォルダに保存します。差し替えても前の写真は消さず、シートのリンクだけ新しくします。'
+      : 'この区分は写真を保存しません';
+  }
+  function loadCurPhoto(rec, kind) {
+    var box = $('eCurBox'), img = $('eThumbCur'), cap = $('eCurCap');
+    img.removeAttribute('src');
+    if (!rec.photoRev) { show(box, false); return; }
+    show(box, true); cap.textContent = 'いまの写真（読み込み中…）';
+    var tok = idToken(); if (!tok) { cap.textContent = 'いまの写真あり'; return; }
+    HS.post(CFG.RECEIVER_URL, HS.buildPhotoPayload(kind, rec, tok)).then(function (r) {
+      if (ed.rec !== rec) return;                                    // 別の記録を開いたあとなら捨てる
+      if (r && r.ok && r.image) { img.src = 'data:' + (r.mime || 'image/jpeg') + ';base64,' + r.image; cap.textContent = 'いまの写真'; }
+      else cap.textContent = 'いまの写真あり（プレビューなし）';
+    });
+  }
+  function onEFile(ev) {
+    var f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    show($('eMsg'), false); $('ePhotoInfo').textContent = '縮小しています…'; show($('ePhotoInfo'), true);
+    HS.resizeImage(f).then(function (img) {
+      ed.image = img; ed.imageKey = f.name + '|' + f.size + '|' + f.lastModified + '|' + img.bytes;
+      $('eThumbNew').src = 'data:image/jpeg;base64,' + img.base64; show($('eNewBox'), true); show($('eBtnRemove'), true);
+      $('ePhotoInfo').textContent = '新しい写真：' + img.width + '×' + img.height + '・約' + Math.max(1, Math.round(img.bytes / 1024)) + 'KB（保存すると反映されます）';
+    }, function (err) {
+      clearEPhoto();
+      eMsg('err', err && err.message === 'toobig' ? '写真が大きすぎて縮められませんでした。別の写真を選んでください。' : '写真を読み込めませんでした。別の写真を選んでください。');
+    });
+  }
+  function showSuggest(r) {
+    var s = r.suggestion; ed.sug = { id: r.id, base: r.base };
+    $('eSuggestText').textContent = '新しい写真から出した目安（提案）：約' + Number(s.kcal).toLocaleString('ja-JP') + 'kcal ／ タンパク質 約' + s.protein + 'g ／ 脂質 約' + s.fat + 'g ／ 炭水化物 約' + s.carbs + 'g\n手で直した数字が入っているため、まだ書き換えていません。更新するか選んでください。';
+    show($('eSuggest'), true);
+  }
+  function onApply() {
+    if (ed.busy || !ed.sug) return;
+    var tok = idToken(); if (!tok) { eMsg('err', 'ログイン情報を取得できませんでした。LINEのメニューから開き直してください。'); return; }
+    var sug = ed.sug, payload = HS.buildApplyPayload(sug.id, sug.base, tok, reqFor('apply|' + sug.id));
+    eBusy(true); eMsg('busy', '目安を更新しています…');
+    HS.post(CFG.RECEIVER_URL, payload).then(function (r) {
+      eBusy(false); show($('eSuggest'), false); ed.sug = null;
+      if (r && r.ok) { ed.req = null; ed.sig = ''; eMsg('ok', r.message || '目安を更新しました', ''); notify('meal', 'edit', r.id, $('eChatNote')); return; }
+      handleFail(r);
+    });
+  }
+
   function openEdit(rec, kind) {
-    ed.rec = rec; ed.kind = kind; ed.req = null; ed.sig = '';
+    ed.rec = rec; ed.kind = kind; ed.req = null; ed.sig = ''; ed.sug = null; clearEPhoto(); show($('eSuggest'), false);
     show($('listView'), false); show($('editView'), true);
     show($('eMsg'), false); show($('eChatNote'), false); show($('eButtons'), true); show($('eConfirm'), false); show($('eDone'), false);
     show($('eExpense'), kind === 'expense'); show($('eExpense2'), kind === 'expense'); show($('eMeal'), kind === 'meal'); show($('eMeal2'), kind === 'meal');
@@ -203,9 +347,10 @@
     } else {
       $('eUse').value = rec.use; $('eKubun').value = rec.kubun; $('eAmount').value = String(rec.amount); $('eMemo').value = rec.memo;
       $('editTitle').textContent = '支出の記録を修正';
-      $('eHint').textContent = rec.hasReceipt ? '領収書の写真は動かしません。用途を変えても、写真は元のまま残ります（シートに印を付けます）。' : '';
+      $('eHint').textContent = rec.hasReceipt ? '新しい写真を選ばない限り、領収書の写真は動かしません。用途を変えても、写真は元のまま残ります（シートに印を付けます）。' : '';
     }
     $('eSave').disabled = false; $('eDelete').disabled = false;
+    ePhotoRefresh(); loadCurPhoto(rec, kind);
   }
   function eFields() {
     return ed.kind === 'meal' ? { kind: $('eKind').value, date: $('eDate').value, text: $('eText').value }
@@ -218,8 +363,9 @@
     if (r && (r.code === 'conflict' || r.code === 'gone')) { show($('eButtons'), false); show($('eConfirm'), false); show($('eDone'), true); $('eClose').hidden = !state.inClient; }
   }
   function afterEdit(kind, action, r) {
-    ed.req = null; ed.sig = '';
+    ed.req = null; ed.sig = ''; clearEPhoto();
     show($('eButtons'), false); show($('eConfirm'), false); show($('eDone'), true); $('eClose').hidden = !state.inClient;
+    if (r.suggestion) showSuggest(r); else show($('eSuggest'), false);
     var t = r.message || (action === 'del' ? '削除しました' : '修正しました');
     eMsg('ok', t, /^(修正しました|削除しました|食事を修正|食事は修正|食事の記録を削除|変更はありません)/.test(t) ? '' : (action === 'del' ? '削除しました' : '修正しました'));
     ed.loaded = false;
@@ -232,8 +378,8 @@
     var problems = kind === 'meal' ? HS.validateMeal(f, today, false) : HS.validate(f, today);
     if (problems.length) { eMsg('err', problems.map(function (p) { return '・' + p; }).join('\n')); return; }
     var tok = idToken(); if (!tok) { eMsg('err', 'ログイン情報を取得できませんでした。LINEのメニューから開き直してください。'); return; }
-    var payload = HS.buildUpdatePayload(kind, ed.rec, f, tok, reqFor(JSON.stringify([kind, ed.rec.id, f])));
-    eBusy(true); eMsg('busy', kind === 'meal' ? '保存しています。内容を変えたときは栄養の目安を計算し直すので、数秒かかります…' : '保存しています…');
+    var payload = HS.buildUpdatePayload(kind, ed.rec, f, tok, reqFor(JSON.stringify([kind, ed.rec.id, f, ed.imageKey])), ed.image);
+    eBusy(true); eMsg('busy', kind === 'meal' ? '保存しています。内容か写真を変えたときは栄養の目安を計算し直すので、数秒かかります…' : (ed.image ? '写真を保存しています…' : '保存しています…'));
     HS.post(CFG.RECEIVER_URL, payload, undefined, kind === 'meal' ? HS.MEAL.TIMEOUT_MS : undefined).then(function (r) {
       eBusy(false);
       if (r && r.ok) { afterEdit(kind, 'edit', r); return; }
@@ -254,6 +400,62 @@
     });
   }
 
+  // ====================== まとめ ======================
+  // 受け口の「summary」だけを呼ぶ（読むだけ・集計値だけ）。睡眠・消費は「データなし」、収入は「ルール未定」のまま出す（数字を作らない）。
+  var sm = { period: 'today', seq: 0 };
+  var SM_TABS = { today: 'smToday', week: 'smWeek', month: 'smMonth', range: 'smRange' };
+  function smEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function smError(text) { var e = $('smErr'); e.textContent = text || ''; show(e, !!text); }
+  function smClear() { $('smCards').textContent = ''; $('smPeriod').textContent = ''; }
+  function smTabs() {
+    Object.keys(SM_TABS).forEach(function (k) { $(SM_TABS[k]).setAttribute('aria-selected', sm.period === k ? 'true' : 'false'); });
+    show($('smRangeBox'), sm.period === 'range');
+  }
+  function showSummary() {
+    smTabs(); smError(''); sm.seq++;
+    if (sm.period === 'range') {
+      var t = HS.todayJst();
+      if (!$('smTo').value && !$('smFrom').value) { $('smTo').value = t; $('smFrom').value = t.slice(0, 8) + '01'; }
+      $('smFrom').max = t; $('smTo').max = t;
+      smClear(); $('smNote').textContent = '開始日と終了日を選んで、「この期間で集計する」を押してください。';
+      return;
+    }
+    loadSummary();
+  }
+  function loadSummary() {
+    smError('');
+    var from = $('smFrom').value, to = $('smTo').value;
+    if (sm.period === 'range') {
+      var bad = HS.validateRange(from, to);
+      if (bad.length) { sm.seq++; smClear(); $('smNote').textContent = ''; smError(bad.join('\n')); return; }     // 空・開始日が後ろ → 送らない
+    }
+    var tok = idToken();
+    if (!tok) { smClear(); $('smNote').textContent = 'ログイン情報を取得できませんでした。LINEのメニューから開き直してください。'; return; }
+    var my = ++sm.seq;
+    $('smNote').textContent = '読み込んでいます…';
+    HS.post(CFG.RECEIVER_URL, HS.buildSummaryPayload(tok, sm.period, from, to)).then(function (r) {
+      if (my !== sm.seq) return;                                                                                // 古い返事は捨てる（期間を切り替えたあと）
+      if (!(r && r.ok)) { smClear(); $('smNote').textContent = ''; smError(r && r.network ? '通信がうまくいきませんでした。もう一度お試しください。' : ((r && r.message) || '読み込めませんでした。')); return; }
+      renderSummary(r);
+    });
+  }
+  function renderSummary(r) {
+    $('smNote').textContent = ''; smError('');
+    $('smPeriod').textContent = HS.summaryPeriodText(r);
+    var box = $('smCards'); box.textContent = '';
+    HS.summaryCards(r).forEach(function (c) {
+      var d = smEl('div', 'smcard' + (c.muted ? ' muted' : '')); d.setAttribute('data-key', c.key);
+      var h = smEl('h3', null, c.title); if (c.tag) h.appendChild(smEl('span', 'tag', c.tag)); d.appendChild(h);
+      d.appendChild(smEl('div', 'val', c.value));
+      if (c.parts && c.parts.length) {
+        var ps = smEl('div', 'smparts'); c.parts.forEach(function (p) { var sp = smEl('span', null, p[0] + ' '); sp.appendChild(smEl('b', null, p[1])); ps.appendChild(sp); }); d.appendChild(ps);
+      }
+      d.appendChild(smEl('p', 'sub', c.note));
+      box.appendChild(d);
+    });
+  }
+  function smPick(period) { sm.period = period; showSummary(); }
+
   function boot() {
     if (!CFG.LIFF_ID || /^__/.test(CFG.LIFF_ID) || !CFG.RECEIVER_URL || /^__/.test(CFG.RECEIVER_URL)) {
       $('boot').textContent = '設定がまだ終わっていません（config.js の LIFF_ID と RECEIVER_URL）。'; return;
@@ -272,9 +474,18 @@
     $('tabExpense').addEventListener('click', function () { if (!state.busy) setMode('expense'); });
     $('tabMeal').addEventListener('click', function () { if (!state.busy) setMode('meal'); });
     $('tabEdit').addEventListener('click', function () { if (!state.busy && !ed.busy) { if (state.mode === 'edit') showList(); else setMode('edit'); } });
+    $('tabSummary').addEventListener('click', function () { if (!state.busy && !ed.busy) { if (state.mode === 'summary') showSummary(); else setMode('summary'); } });
+    Object.keys(SM_TABS).forEach(function (k) { $(SM_TABS[k]).addEventListener('click', function () { smPick(k); }); });
+    $('smGo').addEventListener('click', loadSummary);
     $('lsExpense').addEventListener('click', function () { ed.tab = 'expense'; $('lsExpense').setAttribute('aria-selected', 'true'); $('lsMeal').setAttribute('aria-selected', 'false'); renderList(); });
     $('lsMeal').addEventListener('click', function () { ed.tab = 'meal'; $('lsExpense').setAttribute('aria-selected', 'false'); $('lsMeal').setAttribute('aria-selected', 'true'); renderList(); });
     $('editView').addEventListener('submit', onEditSubmit);
+    $('freeeOpen').addEventListener('click', function () { if (!ed.busy && !fz.busy) openFreee(); });
+    $('fGo').addEventListener('click', onFreeeGo);
+    $('fReload').addEventListener('click', function () { if (!fz.busy) openFreee(); });
+    $('fBack').addEventListener('click', function () { if (!fz.busy) showList(); });
+    $('fList').addEventListener('click', function () { showList(); });
+    $('fClose').addEventListener('click', function () { try { liff.closeWindow(); } catch (e) { /* noop */ } });
     $('eAmount').addEventListener('input', function () { var d = HS.digitsOnly($('eAmount').value); if ($('eAmount').value !== d) $('eAmount').value = d; });
     $('eDelete').addEventListener('click', function () { if (ed.busy) return; show($('eMsg'), false); show($('eButtons'), false); show($('eConfirm'), true); });
     $('eNo').addEventListener('click', function () { show($('eConfirm'), false); show($('eButtons'), true); });
@@ -282,6 +493,13 @@
     $('eBack').addEventListener('click', function () { if (!ed.busy) showList(); });
     $('eList').addEventListener('click', function () { showList(); });
     $('eClose').addEventListener('click', function () { try { liff.closeWindow(); } catch (e) { /* noop */ } });
+    $('eUse').addEventListener('change', ePhotoRefresh);
+    $('eBtnCamera').addEventListener('click', function () { $('eFileCamera').click(); });
+    $('eBtnLibrary').addEventListener('click', function () { $('eFileLibrary').click(); });
+    $('eFileCamera').addEventListener('change', onEFile); $('eFileLibrary').addEventListener('change', onEFile);
+    $('eBtnRemove').addEventListener('click', clearEPhoto);
+    $('eApply').addEventListener('click', onApply);
+    $('eKeep').addEventListener('click', function () { ed.sug = null; show($('eSuggest'), false); });
     $('use').addEventListener('change', refreshHints);
     $('amount').addEventListener('input', function () { var d = HS.digitsOnly($('amount').value); if ($('amount').value !== d) $('amount').value = d; refreshHints(); });
     $('btnCamera').addEventListener('click', function () { $('fileCamera').click(); });
