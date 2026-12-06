@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>接続確認</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>接続確認（書き込みなし）</h1>
+  <div class="card">
+    <p class="note">LIFFの初期化と、受け口があなたを確認できるかだけを調べます。記録は1行も書きません。</p>
+    <ol id="steps" style="padding-left:1.2em;margin:12px 0 0"></ol>
+    <div id="msg" class="msg" role="status" aria-live="polite" hidden></div>
+  </div>
+</main>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  'use strict';
+  var CFG = window.HS_CONFIG || {}, $ = function (id) { return document.getElementById(id); };
+  function step(ok, text) { var li = document.createElement('li'); li.textContent = (ok ? '✅ ' : '❌ ') + text; $('steps').appendChild(li); }
+  function end(kind, text) { var m = $('msg'); m.className = 'msg ' + kind; m.textContent = text; m.hidden = false; }
+  document.addEventListener('DOMContentLoaded', function () {
+    if (!CFG.LIFF_ID || /^__/.test(CFG.LIFF_ID) || !CFG.RECEIVER_URL || /^__/.test(CFG.RECEIVER_URL)) { step(false, 'config.js の LIFF_ID / RECEIVER_URL が未入力'); return; }
+    liff.init({ liffId: CFG.LIFF_ID }).then(function () {
+      step(true, 'A-1 LIFFの初期化（エンドポイントURLとLIFF IDが合っている）');
+      if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+      step(true, 'A-2 LINEログイン済み' + (liff.isInClient() ? '（LINEアプリの中）' : '（外部ブラウザ）'));
+      var tok = liff.getIDToken();
+      if (!tok) { step(false, 'A-3 IDトークンが取れない → LIFFの Scope に openid が入っているか確認'); end('err', 'Aで止まりました。'); return; }
+      var d = null; try { d = liff.getDecodedIDToken(); } catch (e) { /* noop */ }
+      step(true, 'A-3 IDトークン取得' + (d && d.aud ? '（宛先チャネル ' + d.aud + '）' : ''));
+      return HS.post(CFG.RECEIVER_URL, { action: 'check', id_token: tok }).then(function (r) {
+        if (r && r.ok) { step(true, 'B 受け口が検証APIでトークンを確認し、あなたがオーナーと一致した'); end('ok', 'すべてOKです。ここまでの確認で、記録は書いていません。'); }
+        else if (r && r.network) { step(false, 'B 受け口に届かない → RECEIVER_URL（…/exec）・デプロイのアクセス「全員」を確認'); end('err', 'Bで止まりました。'); }
+        else { step(false, 'B 受け口が断った → LOGIN_CHANNEL_ID・OWNER_USER_ID・チャネルのプロバイダ（同じプロバイダか）を確認'); end('err', 'Bで止まりました。'); }
+      });
+    }).catch(function () { step(false, 'A-1 LIFFの初期化に失敗 → エンドポイントURL・LIFF IDを確認'); end('err', 'Aで止まりました。'); });
+  });
+})();
+</script>
+</body>
+</html>

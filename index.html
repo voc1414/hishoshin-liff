@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>支出・食事を入力</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1 id="title">支出を入力</h1>
+  <p id="boot" class="note">LINEと接続しています…</p>
+  <div class="seg" id="seg" role="tablist" aria-label="入力の種類" hidden>
+    <button type="button" id="tabExpense" role="tab" aria-selected="true">支出</button>
+    <button type="button" id="tabMeal" role="tab" aria-selected="false">食事</button>
+  </div>
+
+  <form id="form" class="card" novalidate hidden autocomplete="off">
+    <div id="expenseTop"><label for="use">用途</label>
+    <select id="use" name="use" required>
+      <option value="">選んでください</option>
+      <option value="法人">法人</option>
+      <option value="個人事業">個人事業</option>
+      <option value="プライベート">プライベート</option>
+      <option value="家族">家族</option>
+    </select></div>
+
+    <label for="date">日付</label>
+    <input id="date" name="date" type="date" required>
+
+    <div id="mealFields" hidden>
+      <label for="kind">時間帯</label>
+      <select id="kind" name="kind">
+        <option value="">指定しない</option>
+        <option value="朝">朝</option>
+        <option value="昼">昼</option>
+        <option value="夕">夕</option>
+        <option value="間食">間食</option>
+      </select>
+      <label for="mealText">食べたもの</label>
+      <input id="mealText" name="mealText" type="text" maxlength="200" autocomplete="off" placeholder="例：納豆ご飯と味噌汁（写真だけでもOK）">
+    </div>
+
+    <div id="expenseBottom">
+    <label for="amount">金額（円）</label>
+    <div class="amount-wrap"><span aria-hidden="true">¥</span><input id="amount" name="amount" type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="next" autocomplete="off" placeholder="3300" required></div>
+    <p id="amountView" class="hint" aria-live="polite"></p>
+
+    <label for="memo">但し（何の支払いか）</label>
+    <input id="memo" name="memo" type="text" maxlength="100" autocomplete="off" placeholder="例：文房具" required>
+    </div>
+
+    <span class="label" id="photoLabel">領収書の写真（任意）</span>
+    <div class="row">
+      <button type="button" id="btnCamera">カメラで撮る</button>
+      <button type="button" id="btnLibrary">アルバムから選ぶ</button>
+    </div>
+    <input id="fileCamera" type="file" accept="image/*" capture="environment" hidden>
+    <input id="fileLibrary" type="file" accept="image/*" hidden>
+    <div id="preview" hidden>
+      <img id="thumb" alt="選んだ写真">
+      <div><div id="photoInfo" class="note"></div><button type="button" id="btnRemove" class="link">写真を外す</button></div>
+    </div>
+    <p id="photoHint" class="hint"></p>
+
+    <label class="check"><input id="autoclose" type="checkbox"> 送ったあと、自動で閉じる</label>
+
+    <button id="submit" type="submit" class="primary">記録する</button>
+    <div id="estimate" class="est" hidden></div>
+    <div id="msg" class="msg" role="status" aria-live="polite" hidden></div>
+    <div id="actions" class="row" style="margin-top:14px" hidden>
+      <button type="button" id="btnAgain">続けて入力する</button>
+      <button type="button" id="btnClose">閉じる</button>
+    </div>
+  </form>
+</main>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
