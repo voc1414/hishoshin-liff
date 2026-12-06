@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
-<title>支出・食事を入力</title>
+<title>支出・食事・修正</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="sheet" style="height:100%">
@@ -14,6 +14,7 @@
   <div class="seg" id="seg" role="tablist" aria-label="入力の種類" hidden>
     <button type="button" id="tabExpense" role="tab" aria-selected="true">支出</button>
     <button type="button" id="tabMeal" role="tab" aria-selected="false">食事</button>
+    <button type="button" id="tabEdit" role="tab" aria-selected="false">修正</button>
   </div>
 
   <form id="form" class="card" novalidate hidden autocomplete="off">
@@ -72,12 +73,70 @@
       <button id="submit" type="submit" class="primary">記録する</button>
       <div id="estimate" class="est" hidden></div>
       <div id="msg" class="msg" role="status" aria-live="polite" hidden></div>
+      <p id="chatNote" class="note" hidden></p>
       <div id="actions" class="row" hidden>
         <button type="button" id="btnAgain">続けて入力する</button>
         <button type="button" id="btnClose">閉じる</button>
       </div>
     </div>
   </form>
+
+  <section id="editWrap" class="editwrap" hidden>
+    <div id="listView" class="listview">
+      <div class="subseg" role="tablist" aria-label="一覧の種類">
+        <button type="button" id="lsExpense" role="tab" aria-selected="true">支出</button>
+        <button type="button" id="lsMeal" role="tab" aria-selected="false">食事</button>
+      </div>
+      <p id="listNote" class="note"></p>
+      <ul id="recList" class="reclist"></ul>
+    </div>
+
+    <form id="editView" class="editview" novalidate autocomplete="off" hidden>
+      <div class="fields">
+        <p id="editTitle" class="edit-title"></p>
+        <div id="eExpense">
+          <label for="eUse">用途</label>
+          <select id="eUse"><option value="法人">法人</option><option value="個人事業">個人事業</option><option value="プライベート">プライベート</option><option value="家族">家族</option></select>
+          <label for="eKubun">区分</label>
+          <select id="eKubun"><option value="支出">支出</option><option value="収入">収入</option></select>
+        </div>
+        <div id="eMeal" hidden>
+          <label for="eKind">時間帯</label>
+          <select id="eKind"><option value="">指定しない</option><option value="朝">朝</option><option value="昼">昼</option><option value="夕">夕</option><option value="間食">間食</option></select>
+        </div>
+        <label for="eDate">日付</label>
+        <input id="eDate" type="date">
+        <div id="eExpense2">
+          <label for="eAmount">金額（円）</label>
+          <div class="amount-wrap"><span aria-hidden="true">¥</span><input id="eAmount" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off"></div>
+          <label for="eMemo">但し（何の支払いか）</label>
+          <input id="eMemo" type="text" maxlength="100" autocomplete="off">
+        </div>
+        <div id="eMeal2" hidden>
+          <label for="eText">食べたもの</label>
+          <input id="eText" type="text" maxlength="200" autocomplete="off">
+          <p class="hint">内容を変えると、栄養の目安を計算し直します。</p>
+        </div>
+        <p id="eHint" class="hint"></p>
+      </div>
+      <div class="foot">
+        <div id="eMsg" class="msg" role="status" aria-live="polite" hidden></div>
+        <p id="eChatNote" class="note" hidden></p>
+        <div id="eButtons">
+          <button id="eSave" type="submit" class="primary">保存する</button>
+          <div class="row" style="margin-top:8px"><button type="button" id="eDelete" class="danger">削除</button><button type="button" id="eBack">一覧へ戻る</button></div>
+        </div>
+        <div id="eConfirm" hidden>
+          <p class="confirm-text">この記録を削除しますか？<br><span class="note">行は消さず、「取消」にします（LINEの「取消」と同じ）。領収書の写真は残ります。</span></p>
+          <div class="row"><button type="button" id="eNo">やめる</button><button type="button" id="eYes" class="danger solid">削除する</button></div>
+        </div>
+        <div id="eDone" class="row" hidden>
+          <button type="button" id="eList">一覧へ戻る</button>
+          <button type="button" id="eClose">閉じる</button>
+        </div>
+      </div>
+    </form>
+  </section>
 </main>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script src="config.js"></script>

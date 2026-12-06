@@ -45,10 +45,10 @@
   /** 開いたURLから、支出か食事かを決める。?mode=meal（LIFF URL の後ろに付けた query）、またはログイン後に戻ってくる liff.state の中の mode=meal */
   function modeFromUrl(search) {
     var q = String(search || '');
-    var m = /(?:^|[?&])mode=(meal|expense)(?:&|$)/.exec(q);
+    var m = /(?:^|[?&])mode=(meal|expense|edit)(?:&|$)/.exec(q);
     if (m) return m[1];
     var st = /(?:^|[?&])liff\.state=([^&]*)/.exec(q);
-    if (st) { try { var inner = decodeURIComponent(st[1].replace(/\+/g, ' ')); var mm = /(?:^|[?&\/])mode=(meal|expense)(?:&|$)/.exec(inner); if (mm) return mm[1]; } catch (e) { /* noop */ } }
+    if (st) { try { var inner = decodeURIComponent(st[1].replace(/\+/g, ' ')); var mm = /(?:^|[?&\/])mode=(meal|expense|edit)(?:&|$)/.exec(inner); if (mm) return mm[1]; } catch (e) { /* noop */ } }
     return 'expense';
   }
 
@@ -74,6 +74,45 @@
     var p = { action: 'submit', id_token: idToken, requestId: requestId, use: f.use, date: f.date, amount: digitsOnly(f.amount), memo: String(f.memo || '').trim() };
     if (image && saves(f.use)) { p.image = image.base64; p.imageMime = 'image/jpeg'; }
     return p;
+  }
+
+  // ---------- 修正・削除（?mode=edit） ----------
+  var SNAP = { expense: ['use', 'date', 'amount', 'memo', 'kubun'], meal: ['date', 'type', 'text', 'kcal', 'status'] };
+  /** 画面を開いたとき（一覧を読んだとき）の値。保存・削除のとき受け口へ渡し、シートの今の値と同じか確かめてもらう */
+  function baseOf(kind, rec) { var o = {}; SNAP[kind].forEach(function (k) { o[k] = rec[k]; }); return o; }
+  function buildListPayload(idToken, days) { return { action: 'list_records', id_token: idToken, days: days || 14 }; }
+  function buildUpdatePayload(kind, rec, fields, idToken, requestId) {
+    var f = kind === 'meal' ? { date: fields.date, kind: fields.kind || '', text: String(fields.text || '').trim() }
+      : { use: fields.use, kubun: fields.kubun || '支出', date: fields.date, amount: digitsOnly(fields.amount), memo: String(fields.memo || '').trim() };
+    return { action: 'update_record', id_token: idToken, requestId: requestId, kind: kind, id: rec.id, base: baseOf(kind, rec), fields: f };
+  }
+  function buildCancelPayload(kind, rec, idToken, requestId) {
+    return { action: 'cancel_record', id_token: idToken, requestId: requestId, kind: kind, id: rec.id, base: baseOf(kind, rec) };
+  }
+
+  // ---------- トークへの「ID だけの合図」（liff.sendMessages）。LINEのコード側（Main.gs の parseFormNotice_）が、この形を完全一致で読む ----------
+  var NOTICE = { add: '📝フォームで記録：', addMeal: '🍽フォームで食事記録：', edit: '✏️フォームで修正：', editMeal: '✏️フォームで食事修正：', del: '🗑フォームで削除：', delMeal: '🗑フォームで食事削除：' };
+  function noticeText(kind, action, id) {
+    var key = action === 'add' ? 'add' : action === 'edit' ? 'edit' : 'del';
+    return NOTICE[key + (kind === 'meal' ? 'Meal' : '')] + id;
+  }
+  /**
+   * LINEのトークに合図を送る。LIFFがトーク画面（1:1・グループ・複数人）から開かれ、chat_message.write が有効なときだけ使える（LINE公式の仕様）。
+   * 使えない・失敗しても何も止めない。戻り: Promise<{ sent:boolean, reason:'sent'|'external'|'nochat'|'noscope'|'failed' }>
+   */
+  function sendNotice(lf, text, timeoutMs) {
+    return new Promise(function (resolve) {
+      var settled = false, timer = null;
+      function fin(sent, reason) { if (!settled) { settled = true; if (timer) clearTimeout(timer); resolve({ sent: sent, reason: reason }); } }
+      try {
+        if (!lf || typeof lf.sendMessages !== 'function' || !lf.isInClient || !lf.isInClient()) return fin(false, 'external');
+        var ctx = typeof lf.getContext === 'function' ? lf.getContext() : null;
+        if (ctx && ctx.type && ['utou', 'group', 'room'].indexOf(ctx.type) < 0) return fin(false, 'nochat');
+        if (ctx && Array.isArray(ctx.scope) && ctx.scope.indexOf('chat_message.write') < 0) return fin(false, 'noscope');
+        timer = setTimeout(function () { fin(false, 'failed'); }, timeoutMs || 6000);
+        Promise.resolve(lf.sendMessages([{ type: 'text', text: text }])).then(function () { fin(true, 'sent'); }, function () { fin(false, 'failed'); });
+      } catch (e) { fin(false, 'failed'); }
+    });
   }
 
   function newRequestId(c) {
@@ -142,6 +181,6 @@
     });
   }
 
-  return { KINDS: KINDS, MEAL: MEAL, modeFromUrl: modeFromUrl, validateMeal: validateMeal, buildMealPayload: buildMealPayload, USES: USES, RECEIPT_USES: RECEIPT_USES, LIMITS: LIMITS, todayJst: todayJst, digitsOnly: digitsOnly, yen: yen, saves: saves, fitSize: fitSize,
+  return { NOTICE: NOTICE, noticeText: noticeText, sendNotice: sendNotice, baseOf: baseOf, buildListPayload: buildListPayload, buildUpdatePayload: buildUpdatePayload, buildCancelPayload: buildCancelPayload, KINDS: KINDS, MEAL: MEAL, modeFromUrl: modeFromUrl, validateMeal: validateMeal, buildMealPayload: buildMealPayload, USES: USES, RECEIPT_USES: RECEIPT_USES, LIMITS: LIMITS, todayJst: todayJst, digitsOnly: digitsOnly, yen: yen, saves: saves, fitSize: fitSize,
     validate: validate, buildPayload: buildPayload, newRequestId: newRequestId, post: post, resizeImage: resizeImage };
 });

@@ -55,3 +55,32 @@ body.sheet .fields { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; 
 body.sheet .fields > :first-child, body.sheet .fields > :first-child label:first-child { margin-top:0; }
 body.sheet .foot { flex:none; position:sticky; bottom:0; z-index:2; background:var(--bg); padding:8px 2px calc(8px + env(safe-area-inset-bottom)); box-shadow:0 -6px 16px color-mix(in srgb, var(--bg) 70%, transparent); }
 body.sheet #actions { margin-top:8px; }
+
+/* 修正タブ（一覧と編集）。Tall シートの中で、一覧だけがスクロールする。 */
+body.sheet .seg button { padding-left:4px; padding-right:4px; }
+.editwrap { flex:1; display:flex; flex-direction:column; min-height:0; }
+.listview { flex:1; display:flex; flex-direction:column; min-height:0; }
+.subseg { display:flex; gap:6px; margin:2px 0 6px; flex:none; }
+.subseg button { flex:1; min-height:38px; font-size:14px; font-weight:700; color:var(--sub); border-radius:10px; padding:4px 8px; }
+.subseg button[aria-selected=true] { color:var(--text); border-color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, var(--card)); }
+.listview .note { flex:none; margin:0 0 6px; }
+.listview .note:empty { display:none; }
+.reclist { list-style:none; margin:0; padding:0 0 12px; flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }
+.reclist li { margin:0 0 6px; }
+.reclist button.rec { width:100%; text-align:left; display:block; min-height:56px; padding:8px 12px; border-radius:12px; }
+.rec .top { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--sub); }
+.rec .top .d { font-variant-numeric:tabular-nums; }
+.rec .top .tag { font-size:12px; font-weight:700; padding:1px 8px; border-radius:20px; background:color-mix(in srgb, var(--accent) 16%, transparent); color:var(--text); }
+.rec .top .tag.calm { background:color-mix(in srgb, var(--sub) 18%, transparent); }
+.rec .top .amt { margin-left:auto; font-size:16px; font-weight:800; color:var(--text); font-variant-numeric:tabular-nums; }
+.rec .memo { font-size:15px; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rec .photo { font-size:12px; color:var(--sub); margin-left:6px; }
+.editview { flex:1; display:flex; flex-direction:column; min-height:0; }
+.editview .fields { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding:0 2px 8px; }
+.edit-title { margin:2px 0 0; font-size:13px; color:var(--sub); }
+.editview .foot { flex:none; background:var(--bg); padding:8px 2px calc(8px + env(safe-area-inset-bottom)); }
+.editview .foot .msg { margin-top:0; margin-bottom:8px; max-height:150px; overflow-y:auto; }
+button.danger { color:var(--danger); border-color:color-mix(in srgb, var(--danger) 55%, var(--line)); }
+button.danger.solid { background:var(--danger); border-color:var(--danger); color:#fff; font-weight:700; }
+.confirm-text { margin:0 0 8px; font-size:15px; font-weight:700; }
+.confirm-text .note { font-weight:400; }
