@@ -155,8 +155,11 @@
   var SUMMARY_PERIODS = ['today', 'week', 'month', 'range'];
   var SUMMARY_USES = ['法人', '個人事業', 'プライベート', '家族'];   // 内訳の並び（支出フォームの用途と同じ順）
   var SUMMARY_NOTES = {
-    sleep: 'Ouraの睡眠時間は、まだ取り込んでいません。睡眠スコアを時間の代わりには出しません。',
-    burn: 'Ouraの消費カロリーは、まだ取り込んでいません。推定では埋めません。',
+    sleep: 'この期間のOuraの睡眠時間は、まだありません。睡眠スコアを時間の代わりには出しません。',
+    burn: 'この期間のOuraの消費カロリーは、まだありません。推定では埋めません。',
+    sleepOk: 'Ouraの主な睡眠（昼寝は含みません）の時間です。',
+    burnOk: 'Ouraが測った1日の総消費カロリーです（基礎代謝を含みます）。その日の途中は、まだ少ない値のことがあります。',
+    multi: '複数日のときは、データのある日だけの1日あたりの平均です。',
     intake: 'AIによる推定の目安です。実際とは違うことがあります。',
     income: '何を収入として数えるかは、これから決めます。決まるまで金額は出しません。',
     expense: '有効な記録だけの合計です（取消は含めません）。'
@@ -192,10 +195,38 @@
     return r.from === r.to ? md(r.from) : md(r.from) + '〜' + md(r.to);
   }
   function num(n) { return Number(n || 0).toLocaleString('ja-JP'); }
+  /** 分 → 「7時間30分」「7時間」「45分」 */
+  function fmtMinutes(m) {
+    m = Math.round(Number(m));
+    var h = Math.floor(m / 60), r = m % 60;
+    return h === 0 ? r + '分' : (r === 0 ? h + '時間' : h + '時間' + r + '分');
+  }
+  function okNum(n) { return typeof n === 'number' && isFinite(n) && n > 0; }
+  /** 睡眠時間・消費カロリーのカード。サーバーが state:'ok' と正の数字を返したときだけ数字を出す（それ以外は「データなし」） */
+  function ouraCard(key, title, o, span) {
+    o = o || {};
+    var none = { key: key, title: title, value: 'データなし', tag: '', muted: true, note: SUMMARY_NOTES[key], parts: [] };
+    if (o.state !== 'ok' || !okNum(o.days)) return none;
+    var multi = span > 1 || o.days > 1;
+    if (key === 'sleep') {
+      if (!okNum(o.avgMinutes)) return none;
+      return { key: key, title: title, value: (multi ? '平均 ' : '') + fmtMinutes(o.avgMinutes), tag: '', muted: false,
+        note: SUMMARY_NOTES.sleepOk + (multi ? '\n' + SUMMARY_NOTES.multi : ''), parts: multi ? [['データのある日数', o.days + '日']] : [] };
+    }
+    if (!okNum(o.avgKcal)) return none;
+    return { key: key, title: title, value: (multi ? '平均 ' : '') + num(o.avgKcal) + ' kcal' + (multi ? '／日' : ''), tag: '', muted: false,
+      note: SUMMARY_NOTES.burnOk + (multi ? '\n' + SUMMARY_NOTES.multi : ''),
+      parts: multi ? [['合計', num(o.totalKcal) + ' kcal'], ['データのある日数', o.days + '日']] : [] };
+  }
+  function daySpan(r) {
+    if (!r || !r.from || !r.to) return 1;
+    return Math.round((Date.UTC.apply(null, String(r.to).split('-').map(function (x, i) { return i === 1 ? +x - 1 : +x; })) -
+      Date.UTC.apply(null, String(r.from).split('-').map(function (x, i) { return i === 1 ? +x - 1 : +x; }))) / 86400000) + 1;
+  }
 
   /**
    * 受け口の返事 → 画面に出す5枚のカード。 [{ key, title, value, tag, muted, note, parts }]
-   *   睡眠時間・消費カロリー：state が 'none' のあいだは「データなし」（数字は出さない・推定しない）
+   *   睡眠時間・消費カロリー：受け口が state:'ok' と正の数字を返したときだけ数字を出す（睡眠は「7時間30分」、消費は「2,300 kcal」。複数日は「平均」と日数・合計）。それ以外は「データなし」（推定しない）
    *   摂取カロリー：合計と「目安」の札。推定済みが無ければ「記録なし」（未推定だけの日は「未推定」）
    *   支出：合計と、用途ごとの内訳（家族も合計に含む）
    *   収入：ルールが決まるまで「ルール未定」（金額は受け取らない・出さない）
@@ -203,12 +234,13 @@
   function summaryCards(r) {
     r = r || {};
     var cards = [];
-    cards.push({ key: 'sleep', title: '睡眠時間', value: 'データなし', tag: '', muted: true, note: SUMMARY_NOTES.sleep, parts: [] });
+    var span = daySpan(r);
+    cards.push(ouraCard('sleep', '睡眠時間', r.sleep, span));
     var ik = r.intake || {}, ikNote = SUMMARY_NOTES.intake;
     if (ik.pending > 0) ikNote += '\nまだ目安が出ていない食事が' + ik.pending + '件あります（合計に含めていません）。';
     cards.push({ key: 'intake', title: '摂取カロリー', tag: '目安', muted: !(ik.count > 0),
       value: ik.count > 0 ? '約' + num(ik.kcal) + ' kcal' : (ik.pending > 0 ? '未推定' : '記録なし'), note: ikNote, parts: [] });
-    cards.push({ key: 'burn', title: '消費カロリー', value: 'データなし', tag: '', muted: true, note: SUMMARY_NOTES.burn, parts: [] });
+    cards.push(ouraCard('burn', '消費カロリー', r.burn, span));
     var ex = r.expense || { total: 0, byUse: {} };
     cards.push({ key: 'expense', title: '支出', value: num(ex.total) + '円', tag: '', muted: false,
       note: SUMMARY_NOTES.expense + '\n家族も合計に含めています（内訳は別に出します）。',
