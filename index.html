@@ -198,10 +198,21 @@
       <button type="button" id="smGo" class="primary">この期間で集計する</button>
     </div>
     <div id="smErr" class="msg err" role="alert" aria-live="assertive" hidden></div>
-    <div class="smbody">
-      <p id="smPeriod" class="smperiod"></p>
+    <div id="smNav" class="smnav" hidden>
+      <button type="button" id="smPrev" class="smarrow" aria-label="前の期間" disabled>＜</button>
+      <div class="smnavmid" aria-live="polite">
+        <p id="smPeriod" class="smperiod"></p>
+        <p id="smNavSub" class="smnavsub"></p>
+      </div>
+      <button type="button" id="smNext" class="smarrow" aria-label="次の期間" disabled>＞</button>
+    </div>
+    <button type="button" id="smNow" class="smnow" hidden>今に戻る</button>
+    <div class="smbody" id="smBody">
       <p id="smNote" class="note"></p>
+      <p id="smNotice" class="smnotice" hidden></p>
       <div id="smCards"></div>
+      <p id="smIncome" class="sminc" hidden></p>
+      <p id="smHint" class="smhint" hidden>グラフは、指で左右になぞると前の期間・次の期間に移ります（＜ ＞ のボタンでも動きます）。右端が「今」です。</p>
     </div>
   </section>
 

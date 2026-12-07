@@ -166,9 +166,10 @@
   };
 
   /** 受け口へ送る「まとめ」の依頼。from / to は指定期間のときだけ付ける。 */
-  function buildSummaryPayload(idToken, period, from, to) {
+  function buildSummaryPayload(idToken, period, from, to, opts) {
     var p = { action: 'summary', id_token: idToken, period: period };
     if (period === 'range') { p.from = from; p.to = to; }
+    if (opts && opts.series) { p.series = true; p.offset = Math.max(0, Math.floor(Number(opts.offset) || 0)); }   // 折れ線用（日ごとの配列）と、いくつ前の期間か
     return p;
   }
 
@@ -249,6 +250,238 @@
     return cards;
   }
 
+
+  // ---------------- まとめ：案G（折れ線）とスワイプ ----------------
+  /**
+   * 「今週」タブの意味を決める設定。これ1つで切り替える。
+   *   'monday'：今週（月曜始まり）。既定。13点目で決めた形。
+   *   'days7' ：7日間（今日までの7日間）。佑馬さんが決めたら、ここだけ 'days7' にする。
+   */
+  var SUMMARY_WEEK_MODE = 'monday';
+  /** 期間タブの一覧。key は画面の部品、period は受け口へ送る値。 */
+  function summaryTabs(mode) {
+    var d7 = (mode || SUMMARY_WEEK_MODE) === 'days7';
+    return [
+      { key: 'today', label: '今日', period: 'today', prev: '前の日', next: '次の日' },
+      { key: 'week', label: d7 ? '7日間' : '今週', period: d7 ? 'days7' : 'week', prev: d7 ? '前の7日間' : '前の週', next: d7 ? '次の7日間' : '次の週' },
+      { key: 'month', label: '今月', period: 'month', prev: '前の月', next: '次の月' },
+      { key: 'range', label: '指定期間', period: 'range', prev: '前の期間', next: '次の期間' }
+    ];
+  }
+
+  function sumOf(a) { var t = 0; a.forEach(function (x) { t += x; }); return t; }
+  function nn(v) { return v != null && typeof v === 'number' && isFinite(v); }
+
+  /**
+   * 期間 [from, to] の合計・平均（日ごとの配列から。受け口の返事の daily）。
+   *   睡眠＝値のある日の平均（今朝までの睡眠なので、今日の値も入れる）。
+   *   摂取・消費・収支＝今日（partial＝途中）は平均に入れない。収支は、摂取と消費が両方ある日だけ（摂取（目安）－消費）。
+   *   支出＝合計と用途別（null の日は数えない）。
+   */
+  function summaryStats(r) {
+    var rows = (r.daily || []).filter(function (d) { return d.date >= r.from && d.date <= r.to; });
+    var st = { days: rows.length, sleep: null, intake: null, burn: null, balance: null, expense: null, partialDay: null };
+    var sl = rows.filter(function (d) { return nn(d.sleepMin); });
+    if (sl.length) st.sleep = { days: sl.length, avg: Math.round(sumOf(sl.map(function (d) { return d.sleepMin; })) / sl.length) };
+    var done = rows.filter(function (d) { return !d.partial; });
+    var ik = done.filter(function (d) { return nn(d.intakeKcal); }), bn = done.filter(function (d) { return nn(d.burnKcal); });
+    if (ik.length) st.intake = { days: ik.length, avg: Math.round(sumOf(ik.map(function (d) { return d.intakeKcal; })) / ik.length) };
+    if (bn.length) st.burn = { days: bn.length, avg: Math.round(sumOf(bn.map(function (d) { return d.burnKcal; })) / bn.length) };
+    var both = done.filter(function (d) { return nn(d.intakeKcal) && nn(d.burnKcal); });
+    if (both.length) {
+      var ai = Math.round(sumOf(both.map(function (d) { return d.intakeKcal; })) / both.length), ab = Math.round(sumOf(both.map(function (d) { return d.burnKcal; })) / both.length);
+      st.balance = { days: both.length, intake: ai, burn: ab, kcal: ai - ab };
+    }
+    var ex = rows.filter(function (d) { return nn(d.expense); });
+    if (ex.length) {
+      var by = {}; USES.forEach(function (u) { by[u] = 0; });
+      ex.forEach(function (d) { USES.forEach(function (u) { by[u] += Number((d.byUse || {})[u]) || 0; }); });
+      st.expense = { days: ex.length, total: sumOf(ex.map(function (d) { return d.expense; })), byUse: by };
+    }
+    rows.forEach(function (d) { if (d.partial) st.partialDay = d; });
+    return st;
+  }
+  /** 直近で一日が終わっていて、摂取と消費が両方ある日（今日が途中のときに、その代わりに出す日）。無ければ null */
+  function latestDoneDay(daily) {
+    var best = null;
+    (daily || []).forEach(function (d) { if (!d.partial && nn(d.intakeKcal) && nn(d.burnKcal) && (!best || d.date > best.date)) best = d; });
+    return best;
+  }
+
+  // ---- 折れ線の描画（SVG の文字列。数字と決まった文字だけから作る）----
+  var CH = { W: 330, H: 150, L: 42, R: 10, T: 12, B: 24 };
+  var COLORS = { sleep: '#6b5bd6', intake: '#2f9e6e', burn: '#e0762e', expense: '#06c755' };
+  function yenTick(v) {
+    if (Math.round(v) === 0) return '0';
+    if (v >= 10000) { var w = Math.round(v / 1000) / 10; return (w % 1 === 0 ? String(w) : w.toFixed(1)) + '万'; }
+    return Math.round(v).toLocaleString('ja-JP');
+  }
+  /** 目盛り。kind: 'sleep'（分。1時間ごと）／'kcal'／'yen'（0から）。値が無ければ null */
+  function niceScale(kind, vals) {
+    vals = vals.filter(nn);
+    if (!vals.length) return null;
+    var vmin = Math.min.apply(null, vals), vmax = Math.max.apply(null, vals), mn, mx, step, i, cand;
+    if (kind === 'sleep') {
+      step = 60; mn = Math.max(0, Math.floor((vmin - 15) / step) * step); mx = Math.ceil((vmax + 15) / step) * step;
+      if (mx - mn < 2 * step) mx = mn + 2 * step;
+      if ((mx - mn) / step > 6) { step = 120; mn = Math.floor(mn / step) * step; mx = Math.ceil(mx / step) * step; }
+    } else {
+      cand = kind === 'yen' ? [1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000, 10000000] : [100, 200, 250, 500, 1000];
+      for (i = 0; i < cand.length; i++) {
+        step = cand[i]; mn = kind === 'yen' ? 0 : Math.max(0, Math.floor(vmin / step) * step); mx = Math.ceil(vmax / step) * step;
+        if (mx === mn) mx = mn + step;
+        if ((mx - mn) / step <= 4) break;
+      }
+      if (kind === 'yen' && vmax === 0) { step = 1000; mn = 0; mx = 1000; }
+    }
+    var ticks = []; for (var t = mn; t <= mx + 0.001; t += step) ticks.push(t);
+    return { min: mn, max: mx, ticks: ticks };
+  }
+  var WDS = ['日', '月', '火', '水', '木', '金', '土'];
+  function dowOf(ymd) { var p = ymd.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay(); }
+  function xLabel(row, i, n) {
+    var p = row.date.split('-'), d = +p[2];
+    if (n <= 8) return { text: WDS[dowOf(row.date)], bold: !!row.isHi };
+    if (n <= 35) return (d === 1 || d % 5 === 0) ? { text: String(d), bold: false } : null;
+    var every = Math.max(1, Math.round((n - 1) / 4));
+    if (i === n - 1) return { text: (+p[1]) + '/' + d, bold: false };
+    return (i % every === 0 && n - 1 - i >= every / 2) ? { text: (+p[1]) + '/' + d, bold: false } : null;
+  }
+  /**
+   * 折れ線1枚。opt: { rows:[{date,partial,isHi}], series:[{key,color,values[]}], kind, label }
+   * 値が null の日は線を切る（0では描かない）。今日（partial）は、前日からの点線と白抜きの点（薄い色）。
+   */
+  function lineChartSvg(opt) {
+    var rows = opt.rows, n = rows.length, all = [];
+    opt.series.forEach(function (sr) { sr.values.forEach(function (v) { if (nn(v)) all.push(v); }); });
+    var sc = niceScale(opt.kind, all);
+    if (!sc) return '';
+    var iw = CH.W - CH.L - CH.R, ih = CH.H - CH.T - CH.B;
+    var X = function (i) { return CH.L + (n === 1 ? iw / 2 : i * iw / (n - 1)); };
+    var Y = function (v) { return CH.T + ih - (v - sc.min) / (sc.max - sc.min) * ih; };
+    var f1 = function (x) { return x.toFixed(1); };
+    var g = '', i;
+    var hi = -1; rows.forEach(function (r, k) { if (r.isHi) hi = k; });
+    if (hi >= 0) { var bw = n === 1 ? iw : iw / (n - 1); g += '<rect class="hi" x="' + f1(X(hi) - bw / 2) + '" y="' + CH.T + '" width="' + f1(bw) + '" height="' + ih + '" fill="#06c755" opacity="0.10" rx="4"/>'; }
+    sc.ticks.forEach(function (t) {
+      var y = Y(t), lab = opt.kind === 'sleep' ? Math.round(t / 60) + '時間' : (opt.kind === 'yen' ? yenTick(t) : Math.round(t).toLocaleString('ja-JP'));
+      g += '<line x1="' + CH.L + '" y1="' + f1(y) + '" x2="' + (CH.W - CH.R) + '" y2="' + f1(y) + '" stroke="#eceef2"/><text x="' + (CH.L - 5) + '" y="' + f1(y + 3) + '" text-anchor="end" font-size="10" fill="#5f6672">' + lab + '</text>';
+    });
+    var stat = { points: 0, gaps: 0, partial: 0 };
+    opt.series.forEach(function (sr) {
+      var segs = [], cur = null, dash = '', dots = '', isP = function (j) { return !!rows[j].partial && !sr.solid; };   // solid＝今日の分も確定した値（睡眠は今朝までの値）なので、実線で描く
+      for (i = 0; i < n; i++) {
+        var v = sr.values[i], part = isP(i);
+        if (!nn(v)) { if (cur) { segs.push(cur); cur = null; } continue; }
+        stat.points++;
+        if (part) {
+          stat.partial++;
+          if (i > 0 && nn(sr.values[i - 1]) && !isP(i - 1)) dash += 'M' + f1(X(i - 1)) + ',' + f1(Y(sr.values[i - 1])) + ' L' + f1(X(i)) + ',' + f1(Y(v));
+          if (cur) { segs.push(cur); cur = null; }
+          dots += '<circle class="pt pt-partial" cx="' + f1(X(i)) + '" cy="' + f1(Y(v)) + '" r="3.2" fill="#fff" stroke="' + sr.color + '" stroke-width="1.6" opacity="0.8"/>';
+          continue;
+        }
+        if (!cur) cur = []; cur.push([X(i), Y(v)]);
+        var iso = !(i > 0 && nn(sr.values[i - 1]) && !isP(i - 1)) && !(i < n - 1 && nn(sr.values[i + 1]) && !isP(i + 1));
+        var r = n <= 14 ? 3 : (n <= 35 ? 2.2 : 1.8); if (iso) r = Math.max(r, 2.6);
+        dots += '<circle class="pt" cx="' + f1(X(i)) + '" cy="' + f1(Y(v)) + '" r="' + r + '" fill="' + sr.color + '"/>';
+      }
+      if (cur) segs.push(cur);
+      var fi = -1, la = -1; for (i = 0; i < n; i++) if (nn(sr.values[i])) { if (fi < 0) fi = i; la = i; }
+      for (i = fi + 1; i < la; i++) if (!nn(sr.values[i]) && nn(sr.values[i - 1])) stat.gaps++;   // 線の途中で切れている回数（最初のデータより前・今日より後は数えない）
+      segs.forEach(function (sg) { if (sg.length > 1) g += '<path class="ln" d="' + sg.map(function (q, k) { return (k ? 'L' : 'M') + f1(q[0]) + ',' + f1(q[1]); }).join(' ') + '" fill="none" stroke="' + sr.color + '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>'; });
+      if (dash) g += '<path class="ln-dash" d="' + dash + '" fill="none" stroke="' + sr.color + '" stroke-width="2.2" stroke-dasharray="4 4" opacity="0.65"/>';
+      g += dots;
+    });
+    rows.forEach(function (rw, k) {
+      var lb = xLabel(rw, k, n);
+      if (lb) g += '<text x="' + f1(X(k)) + '" y="' + (CH.H - 7) + '" text-anchor="middle" font-size="11" fill="' + (lb.bold ? '#1c1e21' : '#5f6672') + '"' + (lb.bold ? ' font-weight="700"' : '') + '>' + lb.text + '</text>';
+    });
+    return '<svg class="chart" viewBox="0 0 ' + CH.W + ' ' + CH.H + '" role="img" aria-label="' + (opt.label || '') + '" data-points="' + stat.points + '" data-gaps="' + stat.gaps + '" data-partial="' + stat.partial + '" data-n="' + n + '">' + g + '</svg>';
+  }
+
+  /** 60日を超える期間は、7日ごとにまとめる（間引き）。睡眠・カロリーは平均、支出は合計。今日を含む束は途中（点線）。 */
+  var THIN_OVER = 62;
+  function thinRows(daily) {
+    if (daily.length <= THIN_OVER) return { thinned: false, rows: daily.map(function (d) { return d; }) };
+    var out = [];
+    for (var i = 0; i < daily.length; i += 7) {
+      var b = daily.slice(i, i + 7), avg = function (k, skipPartial) {
+        var v = b.filter(function (d) { return nn(d[k]) && !(skipPartial && d.partial); }).map(function (d) { return d[k]; });
+        return v.length ? Math.round(sumOf(v) / v.length) : null;
+      };
+      var ex = b.filter(function (d) { return nn(d.expense); });
+      out.push({ date: b[0].date, sleepMin: avg('sleepMin', false), intakeKcal: avg('intakeKcal', true), burnKcal: avg('burnKcal', true),
+        expense: ex.length ? sumOf(ex.map(function (d) { return d.expense; })) : null, partial: b.some(function (d) { return d.partial; }) });
+    }
+    return { thinned: true, rows: out };
+  }
+
+  /**
+   * 受け口の返事（series:true で受けたもの）→ 画面に出すもの。画面は DOM に流し込むだけ。
+   *   戻り: { periodText, nav:{ offset, canPrev, canNext, isNow, prev, next }, notice, cards:[{ key, title, tag, head:{ label, value, unit, none }, chart, legend, notes, parts }], income, thinNote }
+   *   tab は summaryTabs の1つ。daily が無い返事（古い受け口）は null（画面は古い5枚で出す）。
+   */
+  function summaryView(r, tab) {
+    if (!r || !Array.isArray(r.daily) || !r.chart) return null;
+    var st = summaryStats(r), multi = r.from !== r.to, isTodayTab = tab && tab.key === 'today';
+    var win = r.daily, th = thinRows(win);
+    var rows = th.rows.map(function (d) { return Object.assign({}, d, { isHi: !!(isTodayTab && d.date === r.to) }); });
+    var per = summaryPeriodText(r), lab = function (s) { return s + '（' + per + '）'; };
+    var legendPartial = rows.some(function (d) { return d.partial; });
+    var cards = [];
+    // 睡眠
+    var sleepChart = lineChartSvg({ rows: rows, kind: 'sleep', label: lab('睡眠時間の折れ線グラフ'), series: [{ key: 'sleep', solid: true, color: COLORS.sleep, values: rows.map(function (d) { return d.sleepMin; }) }] });
+    cards.push({ key: 'sleep', title: '睡眠時間', tag: '',
+      head: st.sleep ? { label: multi ? '平均' : '', value: fmtMinutes(st.sleep.avg), unit: multi ? '／日' : '', none: false } : { label: '', value: 'データなし', unit: '', none: true },
+      chart: sleepChart, legend: [], parts: st.sleep && multi ? [['データのある日数', st.sleep.days + '日']] : [],
+      notes: st.sleep ? [SUMMARY_NOTES.sleepOk + (multi ? ' ' + SUMMARY_NOTES.multi : '')] : [SUMMARY_NOTES.sleep] });
+    // カロリー（摂取は目安）
+    var kc = lineChartSvg({ rows: rows, kind: 'kcal', label: lab('摂取（目安）と消費カロリーの折れ線グラフ'), series: [
+      { key: 'intake', color: COLORS.intake, values: rows.map(function (d) { return d.intakeKcal; }) },
+      { key: 'burn', color: COLORS.burn, values: rows.map(function (d) { return d.burnKcal; }) }] });
+    var kHead, kNotes = [];
+    var showDone = null;
+    if (st.balance) {
+      kHead = { label: '収支（目安）', value: signed(st.balance.kcal) + ' kcal', unit: multi ? '／日' : '', none: false };
+      kNotes.push('収支＝摂取（目安）－消費。摂取（目安）約' + num(st.balance.intake) + ' － 消費 ' + num(st.balance.burn) + ' kcal' + (multi ? '（1日平均）' : '') + '。');
+    } else if (st.partialDay && !multi && (showDone = latestDoneDay(win))) {
+      kHead = { label: md(showDone.date) + 'の収支（目安）', value: signed(showDone.intakeKcal - showDone.burnKcal) + ' kcal', unit: '', none: false };
+      kNotes.push('収支＝摂取（目安）－消費。摂取（目安）約' + num(showDone.intakeKcal) + ' － 消費 ' + num(showDone.burnKcal) + ' kcal です。今日は途中のため、昨日までの日で出しています。');
+    } else kHead = { label: '収支（目安）', value: 'データなし', unit: '', none: true };
+    if (st.partialDay && (nn(st.partialDay.intakeKcal) || nn(st.partialDay.burnKcal))) {
+      var pi = nn(st.partialDay.intakeKcal) ? '摂取（目安）約' + num(st.partialDay.intakeKcal) + ' kcal' : '摂取は記録なし', pb = nn(st.partialDay.burnKcal) ? '消費 ' + num(st.partialDay.burnKcal) + ' kcal' : '消費はデータなし';
+      kNotes.push('今日（' + md(st.partialDay.date) + '）は途中の値です（' + pi + '・' + pb + '）。点線・薄い色で出し、平均と収支には入れていません。');
+    }
+    if (!st.intake && !(st.partialDay && nn(st.partialDay.intakeKcal))) kNotes.push('摂取カロリー：この期間は記録がありません。');
+    if (!st.burn && !(st.partialDay && nn(st.partialDay.burnKcal))) kNotes.push(SUMMARY_NOTES.burn);
+    var pend = r.intake && r.intake.pending > 0 ? r.intake.pending : 0;
+    if (pend) kNotes.push('まだ目安が出ていない食事が' + pend + '件あります（合計に含めていません）。');
+    kNotes.push(SUMMARY_NOTES.intake + ' 消費はOuraの総消費カロリーです（基礎代謝を含みます）。');
+    var kLegend = [{ color: COLORS.intake, text: '摂取（目安）' }, { color: COLORS.burn, text: '消費' }];
+    if (legendPartial) kLegend.push({ dash: true, text: '今日（途中）' });
+    cards.push({ key: 'calorie', title: '摂取（目安）と消費のカロリー', tag: '目安', head: kHead, chart: kc, legend: kLegend, notes: kNotes, parts: [] });
+    // 支出
+    var exChart = lineChartSvg({ rows: rows, kind: 'yen', label: lab('支出の折れ線グラフ'), series: [{ key: 'expense', color: COLORS.expense, values: rows.map(function (d) { return d.expense; }) }] });
+    var eParts = st.expense ? USES.map(function (u) { return [u, num(st.expense.byUse[u]) + '円']; }) : [];
+    cards.push({ key: 'expense', title: '支出', tag: '',
+      head: st.expense ? { label: multi ? '合計' : '', value: num(st.expense.total) + '円', unit: '', none: false } : { label: '', value: 'データなし', unit: '', none: true },
+      chart: exChart, legend: legendPartial ? [{ dash: true, text: '今日（途中）' }] : [], parts: eParts,
+      notes: [SUMMARY_NOTES.expense + '\n家族も合計に含めています（内訳は別に出します）。'] });
+    // 切れ目の説明（睡眠・カロリーに、線が切れている日があるときだけ）
+    [cards[0], cards[1]].forEach(function (c) { var m = /data-gaps="(\d+)"/.exec(c.chart); if (m && +m[1] > 0) c.notes.push('線が途切れているところは、その日のデータがありません。'); });
+    var notice = '';
+    if (r.beforeFirst) notice = r.earliest ? 'この期間より前の記録はありません（最初の記録は ' + md(r.earliest) + ' です）。' : 'まだ記録がありません。';
+    else if (r.chart.truncated) notice = '指定した期間が長いため、新しいほうの' + r.chart.days + '日分を表示しています。';
+    var tabs = tab || summaryTabs()[1];
+    var off = Number(r.offset) || 0;
+    return { periodText: per, notice: notice,
+      nav: { offset: off, canPrev: !!r.canPrev, canNext: off > 0, isNow: off === 0, prev: tabs.prev, next: tabs.next },
+      thinNote: th.thinned ? '期間が長いため、1週間ごとにまとめて表示しています（睡眠・カロリーは平均、支出は合計）。' : '',
+      cards: cards, income: '収入：ルール未定です（金額は出しません）。' };
+  }
+  function signed(n) { n = Math.round(n); return (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n).toLocaleString('ja-JP'); }
+
   function newRequestId(c) {
     c = c || (typeof crypto !== 'undefined' ? crypto : null);
     if (c && typeof c.randomUUID === 'function') return c.randomUUID();
@@ -315,6 +548,6 @@
     });
   }
 
-  return { SUMMARY_PERIODS: SUMMARY_PERIODS, buildSummaryPayload: buildSummaryPayload, validateRange: validateRange, summaryPeriodText: summaryPeriodText, summaryCards: summaryCards, buildFreeePreviewPayload: buildFreeePreviewPayload, freeeExpectOf: freeeExpectOf, buildFreeeConfirmPayload: buildFreeeConfirmPayload, freeeBar: freeeBar, confirmNoticeText: confirmNoticeText, NOTICE: NOTICE, noticeText: noticeText, sendNotice: sendNotice, baseOf: baseOf, buildListPayload: buildListPayload, buildUpdatePayload: buildUpdatePayload, buildCancelPayload: buildCancelPayload, buildPhotoPayload: buildPhotoPayload, buildApplyPayload: buildApplyPayload, KINDS: KINDS, MEAL: MEAL, modeFromUrl: modeFromUrl, validateMeal: validateMeal, buildMealPayload: buildMealPayload, USES: USES, RECEIPT_USES: RECEIPT_USES, LIMITS: LIMITS, todayJst: todayJst, digitsOnly: digitsOnly, yen: yen, saves: saves, fitSize: fitSize,
+  return { SUMMARY_WEEK_MODE: SUMMARY_WEEK_MODE, summaryTabs: summaryTabs, summaryStats: summaryStats, latestDoneDay: latestDoneDay, summaryView: summaryView, lineChartSvg: lineChartSvg, niceScale: niceScale, thinRows: thinRows, SUMMARY_PERIODS: SUMMARY_PERIODS, buildSummaryPayload: buildSummaryPayload, validateRange: validateRange, summaryPeriodText: summaryPeriodText, summaryCards: summaryCards, buildFreeePreviewPayload: buildFreeePreviewPayload, freeeExpectOf: freeeExpectOf, buildFreeeConfirmPayload: buildFreeeConfirmPayload, freeeBar: freeeBar, confirmNoticeText: confirmNoticeText, NOTICE: NOTICE, noticeText: noticeText, sendNotice: sendNotice, baseOf: baseOf, buildListPayload: buildListPayload, buildUpdatePayload: buildUpdatePayload, buildCancelPayload: buildCancelPayload, buildPhotoPayload: buildPhotoPayload, buildApplyPayload: buildApplyPayload, KINDS: KINDS, MEAL: MEAL, modeFromUrl: modeFromUrl, validateMeal: validateMeal, buildMealPayload: buildMealPayload, USES: USES, RECEIPT_USES: RECEIPT_USES, LIMITS: LIMITS, todayJst: todayJst, digitsOnly: digitsOnly, yen: yen, saves: saves, fitSize: fitSize,
     validate: validate, buildPayload: buildPayload, newRequestId: newRequestId, post: post, resizeImage: resizeImage };
 });

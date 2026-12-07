@@ -401,18 +401,23 @@
   }
 
   // ====================== まとめ ======================
-  // 受け口の「summary」だけを呼ぶ（読むだけ・集計値だけ）。睡眠・消費は「データなし」、収入は「ルール未定」のまま出す（数字を作らない）。
-  var sm = { period: 'today', seq: 0 };
+  // 受け口の「summary」だけを呼ぶ（読むだけ・集計値だけ）。日ごとの折れ線（睡眠・摂取（目安）と消費・支出）を、指のスワイプか ＜ ＞ で前の期間へさかのぼれる。
+  // 睡眠・消費は受け口が返したOuraの値だけ。無い日は線を切る（0で描かない）。今日の途中の値は点線・薄い色で、平均に入れない。収入は「ルール未定」（数字を作らない）。
+  var sm = { period: 'today', offset: 0, shown: 0, seq: 0, loading: false, cache: {}, view: null, dir: '' };
   var SM_TABS = { today: 'smToday', week: 'smWeek', month: 'smMonth', range: 'smRange' };
+  function smTab() { return HS.summaryTabs().filter(function (t) { return t.key === sm.period; })[0]; }
   function smEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function smError(text) { var e = $('smErr'); e.textContent = text || ''; show(e, !!text); }
-  function smClear() { $('smCards').textContent = ''; $('smPeriod').textContent = ''; }
+  function smClear() {
+    $('smCards').textContent = ''; $('smPeriod').textContent = ''; $('smNavSub').textContent = ''; sm.view = null;
+    show($('smNav'), false); show($('smNow'), false); show($('smNotice'), false); show($('smIncome'), false); show($('smHint'), false);
+  }
   function smTabs() {
-    Object.keys(SM_TABS).forEach(function (k) { $(SM_TABS[k]).setAttribute('aria-selected', sm.period === k ? 'true' : 'false'); });
+    HS.summaryTabs().forEach(function (t) { var b = $(SM_TABS[t.key]); b.textContent = t.label; b.setAttribute('aria-selected', sm.period === t.key ? 'true' : 'false'); });
     show($('smRangeBox'), sm.period === 'range');
   }
   function showSummary() {
-    smTabs(); smError(''); sm.seq++;
+    smTabs(); smError(''); sm.seq++; sm.loading = false; sm.offset = 0; sm.shown = 0; sm.cache = {};
     if (sm.period === 'range') {
       var t = HS.todayJst();
       if (!$('smTo').value && !$('smFrom').value) { $('smTo').value = t; $('smFrom').value = t.slice(0, 8) + '01'; }
@@ -422,27 +427,37 @@
     }
     loadSummary();
   }
+  function smUnitBack(n) {
+    var t = sm.period, d7 = smTab().period === 'days7';
+    return t === 'today' ? n + '日前' : t === 'week' ? (d7 ? n + 'つ前の7日間' : n + '週前') : t === 'month' ? n + 'か月前' : n + 'つ前の期間';
+  }
   function loadSummary() {
     smError('');
     var from = $('smFrom').value, to = $('smTo').value;
     if (sm.period === 'range') {
       var bad = HS.validateRange(from, to);
-      if (bad.length) { sm.seq++; smClear(); $('smNote').textContent = ''; smError(bad.join('\n')); return; }     // 空・開始日が後ろ → 送らない
+      if (bad.length) { sm.seq++; sm.loading = false; smClear(); $('smNote').textContent = ''; smError(bad.join('\n')); return; }     // 空・開始日が後ろ → 送らない
     }
     var tok = idToken();
     if (!tok) { smClear(); $('smNote').textContent = 'ログイン情報を取得できませんでした。LINEのメニューから開き直してください。'; return; }
-    var my = ++sm.seq;
-    $('smNote').textContent = '読み込んでいます…';
-    HS.post(CFG.RECEIVER_URL, HS.buildSummaryPayload(tok, sm.period, from, to)).then(function (r) {
+    var my = ++sm.seq, tab = smTab(), off = sm.offset, key = tab.period + '|' + off + '|' + from + '|' + to;
+    if (off > 0 && sm.cache[key]) { sm.loading = false; renderSummary(sm.cache[key]); return; }
+    sm.loading = true;
+    $('smNote').textContent = '読み込んでいます…'; $('smCards').classList.add('sm-loading');
+    HS.post(CFG.RECEIVER_URL, HS.buildSummaryPayload(tok, tab.period, from, to, { series: true, offset: off })).then(function (r) {
       if (my !== sm.seq) return;                                                                                // 古い返事は捨てる（期間を切り替えたあと）
-      if (!(r && r.ok)) { smClear(); $('smNote').textContent = ''; smError(r && r.network ? '通信がうまくいきませんでした。もう一度お試しください。' : ((r && r.message) || '読み込めませんでした。')); return; }
+      sm.loading = false; $('smCards').classList.remove('sm-loading');
+      if (!(r && r.ok)) {
+        $('smNote').textContent = ''; sm.offset = sm.shown;                                                      // 動けなかったときは、今の表示のまま
+        if (!sm.view) smClear();
+        smError(r && r.network ? '通信がうまくいきませんでした。もう一度お試しください。' : ((r && r.message) || '読み込めませんでした。')); return;
+      }
+      if (off > 0) sm.cache[key] = r;
       renderSummary(r);
     });
   }
-  function renderSummary(r) {
-    $('smNote').textContent = ''; smError('');
-    $('smPeriod').textContent = HS.summaryPeriodText(r);
-    var box = $('smCards'); box.textContent = '';
+  function smDrawOld(r) {                                   // series を付けても daily が返らない（古い受け口）。これまでの5枚で出す
+    $('smCards').textContent = '';
     HS.summaryCards(r).forEach(function (c) {
       var d = smEl('div', 'smcard' + (c.muted ? ' muted' : '')); d.setAttribute('data-key', c.key);
       var h = smEl('h3', null, c.title); if (c.tag) h.appendChild(smEl('span', 'tag', c.tag)); d.appendChild(h);
@@ -451,10 +466,66 @@
         var ps = smEl('div', 'smparts'); c.parts.forEach(function (p) { var sp = smEl('span', null, p[0] + ' '); sp.appendChild(smEl('b', null, p[1])); ps.appendChild(sp); }); d.appendChild(ps);
       }
       d.appendChild(smEl('p', 'sub', c.note));
-      box.appendChild(d);
+      $('smCards').appendChild(d);
     });
   }
+  function smDrawCard(c) {
+    var d = smEl('div', 'smcard' + (c.head.none ? ' muted' : '')); d.setAttribute('data-key', c.key);
+    var h = smEl('h3', null, c.title); if (c.tag) h.appendChild(smEl('span', 'tag', c.tag)); d.appendChild(h);
+    var hd = smEl('div', 'smhead'); if (c.head.label) hd.appendChild(smEl('span', 'smhl', c.head.label));
+    var v = smEl('div', 'val', c.head.value); if (c.head.unit) v.appendChild(smEl('small', null, c.head.unit)); hd.appendChild(v); d.appendChild(hd);
+    var ch = smEl('div', 'smchart'); if (c.chart) ch.innerHTML = c.chart; else { ch.classList.add('empty'); ch.textContent = 'グラフにする日がありません（データなし）'; } d.appendChild(ch);   // SVG は common.js が数字と決まった文字だけから作る
+    if (c.legend && c.legend.length) {
+      var lg = smEl('div', 'smlegend'); c.legend.forEach(function (l) { var sp = smEl('span'); var i = smEl('i', l.dash ? 'dash' : ''); if (l.color) i.style.borderTopColor = l.color; if (!l.dash && l.color) i.style.background = l.color; sp.appendChild(i); sp.appendChild(document.createTextNode(l.text)); lg.appendChild(sp); }); d.appendChild(lg);
+    }
+    if (c.parts && c.parts.length) { var ps = smEl('div', 'smparts'); c.parts.forEach(function (p) { var sp = smEl('span', null, p[0] + ' '); sp.appendChild(smEl('b', null, p[1])); ps.appendChild(sp); }); d.appendChild(ps); }
+    (c.notes || []).forEach(function (n) { d.appendChild(smEl('p', 'sub', n)); });
+    $('smCards').appendChild(d);
+  }
+  function renderSummary(r) {
+    $('smNote').textContent = ''; smError(''); $('smCards').classList.remove('sm-loading');
+    var tab = smTab(), v = HS.summaryView(r, tab);
+    $('smPeriod').textContent = HS.summaryPeriodText(r); show($('smNav'), true);
+    if (!v) { sm.view = null; sm.shown = 0; $('smCards').textContent = ''; smDrawOld(r); $('smPrev').disabled = true; $('smNext').disabled = true; show($('smNow'), false); show($('smHint'), false); show($('smNotice'), false); show($('smIncome'), false); $('smNavSub').textContent = ''; return; }
+    sm.view = v; sm.shown = v.nav.offset; sm.offset = v.nav.offset;
+    $('smCards').textContent = ''; v.cards.forEach(smDrawCard);
+    $('smNavSub').textContent = v.nav.offset === 0 ? tab.label : smUnitBack(v.nav.offset);
+    var pv = $('smPrev'), nx = $('smNext');
+    pv.disabled = !v.nav.canPrev; nx.disabled = !v.nav.canNext;
+    pv.setAttribute('aria-label', v.nav.prev); nx.setAttribute('aria-label', v.nav.next); pv.title = v.nav.prev; nx.title = v.nav.next;
+    show($('smNow'), v.nav.offset > 0);
+    var nt = $('smNotice'); nt.textContent = [v.notice, v.thinNote].filter(Boolean).join('\n'); show(nt, !!nt.textContent);
+    var ic = $('smIncome'); ic.textContent = v.income; show(ic, true);
+    show($('smHint'), true);
+    var box = $('smCards'); box.classList.remove('in-prev', 'in-next');
+    if (sm.dir) { void box.offsetWidth; box.classList.add(sm.dir === 'prev' ? 'in-prev' : 'in-next'); sm.dir = ''; }
+  }
   function smPick(period) { sm.period = period; showSummary(); }
+  // 前（過去）へ＝+1、次（今のほう）へ＝-1。動けるのは、受け口が「前の期間がある」と返したときだけ。読み込み中は動かさない。
+  function smMove(delta) {
+    if (sm.loading || !sm.view) return;
+    if (delta > 0 && !sm.view.nav.canPrev) return;
+    if (delta < 0 && !sm.view.nav.canNext) return;
+    sm.offset = Math.max(0, sm.shown + delta); sm.dir = delta > 0 ? 'prev' : 'next'; loadSummary();
+  }
+  function smBackNow() { if (sm.loading || !sm.view) return; sm.offset = 0; sm.dir = 'next'; loadSummary(); }
+  function smSwipe() {                                      // 指（ポインター）で左右になぞる。右へなぞる＝前の期間、左へ＝次の期間。縦のスクロールはそのまま
+    var body = $('smBody'), cards = $('smCards'), g = null;
+    function reset() { cards.style.transform = ''; }
+    body.addEventListener('pointerdown', function (e) { if (e.pointerType === 'mouse' && e.button !== 0) return; g = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), lock: false }; });
+    body.addEventListener('pointermove', function (e) {
+      if (!g || e.pointerId !== g.id) return;
+      var dx = e.clientX - g.x, dy = e.clientY - g.y;
+      if (!g.lock && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.5) g.lock = true;
+      if (g.lock) cards.style.transform = 'translateX(' + Math.max(-48, Math.min(48, dx * 0.35)) + 'px)';
+    });
+    body.addEventListener('pointerup', function (e) {
+      if (!g || e.pointerId !== g.id) return;
+      var s = g, dx = e.clientX - s.x, dy = e.clientY - s.y; g = null; reset();
+      if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - s.t < 1200) smMove(dx > 0 ? 1 : -1);
+    });
+    body.addEventListener('pointercancel', function () { g = null; reset(); });
+  }
 
   function boot() {
     if (!CFG.LIFF_ID || /^__/.test(CFG.LIFF_ID) || !CFG.RECEIVER_URL || /^__/.test(CFG.RECEIVER_URL)) {
@@ -476,7 +547,11 @@
     $('tabEdit').addEventListener('click', function () { if (!state.busy && !ed.busy) { if (state.mode === 'edit') showList(); else setMode('edit'); } });
     $('tabSummary').addEventListener('click', function () { if (!state.busy && !ed.busy) { if (state.mode === 'summary') showSummary(); else setMode('summary'); } });
     Object.keys(SM_TABS).forEach(function (k) { $(SM_TABS[k]).addEventListener('click', function () { smPick(k); }); });
-    $('smGo').addEventListener('click', loadSummary);
+    $('smGo').addEventListener('click', function () { sm.offset = 0; sm.shown = 0; sm.cache = {}; loadSummary(); });
+    $('smPrev').addEventListener('click', function () { smMove(1); });
+    $('smNext').addEventListener('click', function () { smMove(-1); });
+    $('smNow').addEventListener('click', smBackNow);
+    smSwipe();
     $('lsExpense').addEventListener('click', function () { ed.tab = 'expense'; $('lsExpense').setAttribute('aria-selected', 'true'); $('lsMeal').setAttribute('aria-selected', 'false'); renderList(); });
     $('lsMeal').addEventListener('click', function () { ed.tab = 'meal'; $('lsExpense').setAttribute('aria-selected', 'false'); $('lsMeal').setAttribute('aria-selected', 'true'); renderList(); });
     $('editView').addEventListener('submit', onEditSubmit);
