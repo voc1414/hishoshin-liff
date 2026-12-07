@@ -404,13 +404,13 @@
   // 受け口の「summary」だけを呼ぶ（読むだけ・集計値だけ）。日ごとの折れ線（睡眠・摂取（目安）と消費・支出）を、指のスワイプか ＜ ＞ で前の期間へさかのぼれる。
   // 睡眠・消費は受け口が返したOuraの値だけ。無い日は線を切る（0で描かない）。今日の途中の値は点線・薄い色で、平均に入れない。収入は「ルール未定」（数字を作らない）。
   var sm = { period: 'today', offset: 0, shown: 0, seq: 0, loading: false, cache: {}, view: null, dir: '' };
-  var SM_TABS = { today: 'smToday', week: 'smWeek', month: 'smMonth', range: 'smRange' };
+  var SM_TABS = { today: 'smToday', yesterday: 'smYesterday', week: 'smWeek', month: 'smMonth', range: 'smRange' };
   function smTab() { return HS.summaryTabs().filter(function (t) { return t.key === sm.period; })[0]; }
   function smEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function smError(text) { var e = $('smErr'); e.textContent = text || ''; show(e, !!text); }
   function smClear() {
     $('smCards').textContent = ''; $('smPeriod').textContent = ''; $('smNavSub').textContent = ''; sm.view = null;
-    show($('smNav'), false); show($('smNow'), false); show($('smNotice'), false); show($('smIncome'), false); show($('smHint'), false);
+    show($('smNav'), false); show($('smNow'), false); show($('smNotice'), false); show($('smIncome'), false); show($('smHint'), false); show($('smFetched'), false); if ($('smFetched')) $('smFetched').textContent = '';
   }
   function smTabs() {
     HS.summaryTabs().forEach(function (t) { var b = $(SM_TABS[t.key]); b.textContent = t.label; b.setAttribute('aria-selected', sm.period === t.key ? 'true' : 'false'); });
@@ -429,7 +429,7 @@
   }
   function smUnitBack(n) {
     var t = sm.period, d7 = smTab().period === 'days7';
-    return t === 'today' ? n + '日前' : t === 'week' ? (d7 ? n + 'つ前の7日間' : n + '週前') : t === 'month' ? n + 'か月前' : n + 'つ前の期間';
+    return (t === 'today' || t === 'yesterday') ? n + '日前' : t === 'week' ? (d7 ? n + 'つ前の7日間' : n + '週前') : t === 'month' ? n + 'か月前' : n + 'つ前の期間';
   }
   function loadSummary() {
     smError('');
@@ -560,7 +560,7 @@
     $('smNote').textContent = ''; smError(''); $('smCards').classList.remove('sm-loading');
     var tab = smTab(), v = HS.summaryView(r, tab, prevR, debtR);
     $('smPeriod').textContent = HS.summaryPeriodText(r); show($('smNav'), true);
-    if (!v) { sm.view = null; sm.shown = 0; $('smCards').textContent = ''; smDrawOld(r); $('smPrev').disabled = true; $('smNext').disabled = true; show($('smNow'), false); show($('smHint'), false); show($('smNotice'), false); show($('smIncome'), false); $('smNavSub').textContent = ''; return; }
+    if (!v) { sm.view = null; sm.shown = 0; $('smCards').textContent = ''; smDrawOld(r); $('smPrev').disabled = true; $('smNext').disabled = true; show($('smNow'), false); show($('smHint'), false); show($('smNotice'), false); show($('smIncome'), false); show($('smFetched'), false); $('smNavSub').textContent = ''; return; }
     sm.view = v; sm.shown = v.nav.offset; sm.offset = v.nav.offset;
     $('smCards').textContent = ''; v.cards.forEach(smDrawCard);
     $('smNavSub').textContent = v.nav.offset === 0 ? tab.label : smUnitBack(v.nav.offset);
@@ -570,6 +570,17 @@
     show($('smNow'), v.nav.offset > 0);
     var nt = $('smNotice'); nt.textContent = [v.notice, v.thinNote, v.todayNote].filter(Boolean).join('\n'); show(nt, !!nt.textContent);
     var ic = $('smIncome'); ic.textContent = v.income; show(ic, true);
+    var ft = $('smFetched');
+    if (ft) {
+      ft.textContent = '';
+      (v.fetched || []).forEach(function (row) {
+        var line = smEl('div', 'fl');
+        line.appendChild(smEl('span', null, row.label));
+        line.appendChild(smEl('b', null, row.text));
+        ft.appendChild(line);
+      });
+      show(ft, !!(v.fetched && v.fetched.length));
+    }
     var hi = $('smHint'); hi.textContent = v.hint || hi.textContent; show(hi, true);
     var box = $('smCards'); box.classList.remove('in-prev', 'in-next');
     if (sm.dir) { void box.offsetWidth; box.classList.add(sm.dir === 'prev' ? 'in-prev' : 'in-next'); sm.dir = ''; }

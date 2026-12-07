@@ -63,6 +63,10 @@ body.sheet .seg button { padding-left:4px; padding-right:4px; }
 .subseg { display:flex; gap:6px; margin:2px 0 6px; flex:none; }
 .subseg button { flex:1; min-height:38px; font-size:14px; font-weight:700; color:var(--sub); border-radius:10px; padding:4px 8px; }
 .subseg button[aria-selected=true] { color:var(--text); border-color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, var(--card)); }
+.sm-periods button { font-size:13px; padding-left:4px; padding-right:4px; }
+.smfetched { margin:8px 0 0; padding:8px 0 0; border-top:1px solid var(--line); font-size:12px; color:var(--sub); }
+.smfetched .fl { display:flex; justify-content:space-between; gap:8px; padding:2px 0; font-variant-numeric:tabular-nums; }
+.smfetched .fl b { font-weight:700; color:var(--text); white-space:nowrap; }
 .listview .note { flex:none; margin:0 0 6px; }
 .listview .note:empty { display:none; }
 .reclist { list-style:none; margin:0; padding:0 0 12px; flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }

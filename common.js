@@ -152,7 +152,7 @@
 
 
   // ---------------- まとめ（?mode=summary）----------------
-  var SUMMARY_PERIODS = ['today', 'week', 'month', 'range'];
+  var SUMMARY_PERIODS = ['today', 'yesterday', 'week', 'month', 'range'];
   var SUMMARY_USES = ['法人', '個人事業', 'プライベート', '家族'];   // 内訳の並び（支出フォームの用途と同じ順）
   var SUMMARY_NOTES = {
     sleep: 'この期間のOuraの睡眠時間は、まだありません。睡眠スコアを時間の代わりには出しません。',
@@ -194,6 +194,36 @@
   function summaryPeriodText(r) {
     if (!r || !r.from || !r.to) return '';
     return r.from === r.to ? md(r.from) : md(r.from) + '〜' + md(r.to);
+  }
+  /** 最終取得の短い表記（日本時間）。例「12/8 9:00」。無いときは空文字。 */
+  function fmtFetchedAt(v) {
+    if (v == null || v === '') return '';
+    if (Object.prototype.toString.call(v) === '[object Date]' && !isNaN(v.getTime())) {
+      var y = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(v);
+      var get = function (t) { var i; for (i = 0; i < y.length; i++) if (y[i].type === t) return y[i].value; return ''; };
+      return parseInt(get('month'), 10) + '/' + parseInt(get('day'), 10) + ' ' + String(parseInt(get('hour'), 10)) + ':' + get('minute');
+    }
+    var s = String(v).trim();
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})/);
+    if (!m) return '';
+    return parseInt(m[2], 10) + '/' + parseInt(m[3], 10) + ' ' + parseInt(m[4], 10) + ':' + m[5];
+  }
+  /** 受け口の fetched → 画面の短い行。時刻の無い項目は出さない。 */
+  function fetchedLines(f) {
+    if (!f || typeof f !== 'object') return [];
+    var rows = [
+      { key: 'sleep', label: '睡眠', at: f.sleep },
+      { key: 'intake', label: '摂取', at: f.intake },
+      { key: 'burn', label: '消費', at: f.burn },
+      { key: 'expenseForm', label: '支出（入力）', at: f.expenseForm },
+      { key: 'expenseCard', label: 'クレカ取込', at: f.expenseCard },
+      { key: 'expenseAmex', label: 'アメックス', at: f.expenseAmex }
+    ], out = [], i, t;
+    for (i = 0; i < rows.length; i++) {
+      t = fmtFetchedAt(rows[i].at);
+      if (t) out.push({ key: rows[i].key, label: rows[i].label, text: '最終取得 ' + t });
+    }
+    return out;
   }
   function num(n) { return Number(n || 0).toLocaleString('ja-JP'); }
   /** 分 → 「7時間30分」「7時間」「45分」 */
@@ -263,6 +293,7 @@
     var d7 = (mode || SUMMARY_WEEK_MODE) === 'days7';
     return [
       { key: 'today', label: '今日', period: 'today', prev: '前の日', next: '次の日' },
+      { key: 'yesterday', label: '昨日', period: 'yesterday', prev: '前の日', next: '次の日' },
       { key: 'week', label: d7 ? '7日間' : '今週', period: d7 ? 'days7' : 'week', prev: d7 ? '前の7日間' : '前の週', next: d7 ? '次の7日間' : '次の週' },
       { key: 'month', label: '今月', period: 'month', prev: '前の月', next: '次の月' },
       { key: 'range', label: '指定期間', period: 'range', prev: '前の期間', next: '次の期間' }
@@ -284,10 +315,11 @@
     var sl = rows.filter(function (d) { return nn(d.sleepMin); });
     if (sl.length) st.sleep = { days: sl.length, avg: Math.round(sumOf(sl.map(function (d) { return d.sleepMin; })) / sl.length) };
     var done = rows.filter(function (d) { return !d.partial; });
-    var ik = done.filter(function (d) { return nn(d.intakeKcal); }), bn = done.filter(function (d) { return nn(d.burnKcal); });
+    var burnOk = function (d) { return !kcalOpen(d, r.fetched); };
+    var ik = done.filter(function (d) { return nn(d.intakeKcal); }), bn = done.filter(function (d) { return nn(d.burnKcal) && burnOk(d); });
     if (ik.length) st.intake = { days: ik.length, avg: Math.round(sumOf(ik.map(function (d) { return d.intakeKcal; })) / ik.length) };
     if (bn.length) st.burn = { days: bn.length, avg: Math.round(sumOf(bn.map(function (d) { return d.burnKcal; })) / bn.length) };
-    var both = done.filter(function (d) { return nn(d.intakeKcal) && nn(d.burnKcal); });
+    var both = done.filter(function (d) { return nn(d.intakeKcal) && nn(d.burnKcal) && burnOk(d); });
     if (both.length) {
       var ai = Math.round(sumOf(both.map(function (d) { return d.intakeKcal; })) / both.length), ab = Math.round(sumOf(both.map(function (d) { return d.burnKcal; })) / both.length);
       st.balance = { days: both.length, intake: ai, burn: ab, kcal: ai - ab };
@@ -301,10 +333,21 @@
     rows.forEach(function (d) { if (d.partial) st.partialDay = d; });
     return st;
   }
-  /** 直近で一日が終わっていて、摂取と消費が両方ある日（今日が途中のときに、その代わりに出す日）。無ければ null */
-  function latestDoneDay(daily) {
+  /** 消費kcalが、その日のうちに取得された途中値なら true（ouraDailySync は当日も含めて書くため、朝の値のまま翌日まで残ることがある）。 */
+  function fetchDay_(ts) {
+    var m = String(ts || '').match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : '';
+  }
+  function kcalOpen(d, fetched) {
+    if (!d) return false;
+    if (d.burnPartial) return true;
+    var fd = fetchDay_(fetched && fetched.burn);
+    return !!(fd && d.date === fd);
+  }
+  /** 直近で一日が終わっていて、摂取と消費が両方ある日（今日が途中のときに、その代わりに出す日）。同じ日の途中取得の消費は含めない。無ければ null */
+  function latestDoneDay(daily, fetched) {
     var best = null;
-    (daily || []).forEach(function (d) { if (!d.partial && nn(d.intakeKcal) && nn(d.burnKcal) && (!best || d.date > best.date)) best = d; });
+    (daily || []).forEach(function (d) { if (!d.partial && !kcalOpen(d, fetched) && nn(d.intakeKcal) && nn(d.burnKcal) && (!best || d.date > best.date)) best = d; });
     return best;
   }
 
@@ -487,6 +530,7 @@
   function prevPeriodLabel(tab) {
     if (!tab) return '前の期間';
     if (tab.key === 'today') return '昨日';
+    if (tab.key === 'yesterday') return '前の日';
     if (tab.period === 'days7') return 'その前の7日間';
     if (tab.key === 'week') return '前の週';
     if (tab.key === 'month') return '前の月';
@@ -618,9 +662,14 @@
     var prevExp = (prevSt && prevSt.expense) ? prevSt.expense.total : null;
     var sleepMin = st.sleep ? st.sleep.avg : null;
     var showDone = null, intakeA = null, burnA = null, bal = null, calFromYest = false;
+    var periodDay = (!multi && win.length) ? win.filter(function (d) { return d.date === r.from; })[0] : null;
+    var calOpen = !!(periodDay && nn(periodDay.burnKcal) && kcalOpen(periodDay, r.fetched));
     if (st.balance) {
       intakeA = st.balance.intake; burnA = st.balance.burn; bal = st.balance.kcal;
-    } else if (st.partialDay && !multi && (showDone = latestDoneDay(win))) {
+    } else if (calOpen) {
+      intakeA = periodDay.intakeKcal; burnA = periodDay.burnKcal;
+      bal = (nn(intakeA) && nn(burnA)) ? intakeA - burnA : null;
+    } else if (st.partialDay && !multi && (showDone = latestDoneDay(win, r.fetched))) {
       intakeA = showDone.intakeKcal; burnA = showDone.burnKcal; bal = showDone.intakeKcal - showDone.burnKcal; calFromYest = true;
     }
     var exTotal = st.expense ? st.expense.total : 0;
@@ -687,10 +736,10 @@
     if (pend) notice = (notice ? notice + '\n' : '') + 'まだ目安が出ていない食事が' + pend + '件あります（合計に含めていません）。';
     var tabs = tab || summaryTabs()[1];
     var off = Number(r.offset) || 0;
-    return { periodText: per, notice: notice,
+    return { periodText: per, notice: notice, fetched: fetchedLines(r.fetched),
       nav: { offset: off, canPrev: !!r.canPrev, canNext: off > 0, isNow: off === 0, prev: tabs.prev, next: tabs.next },
       thinNote: th.thinned ? '期間が長いため、1週間ごとにまとめて表示しています（睡眠・カロリーは平均、支出は合計）。' : '',
-      todayNote: (isTodayTab && calFromYest) ? '今日の消費・摂取は途中のため、カロリーは昨日の値をリングにしています。' : '',
+      todayNote: calOpen ? '消費は、最後の取得がその日の途中のため、まだ一日分の確定値ではありません。Ouraアプリのいまの消費カロリーとは違うことがあります。' : (isTodayTab && calFromYest ? ('今日の消費・摂取は途中のため、カロリーは' + (showDone && showDone.date ? md(showDone.date) + 'の' : '確定している直近の日の') + '値をリングにしています。') : ''),
       cards: cards,
       income: '収入：ルール未定のため、金額はまだ出していません。',
       hint: 'リングは内訳です。1周は、睡眠は睡眠時間と睡眠負債の合計、カロリーは摂取（目安）と消費の合計、支出は用途の合計です。必要な睡眠量は約6時間55分です（Ouraアプリの値に合わせた目安）。摂取カロリーとカロリー収支はAIによる推定の目安です。収支は「摂取（目安）－消費」です。今日の消費・摂取は途中の値のため、平均には含めていません。' };
@@ -763,6 +812,6 @@
     });
   }
 
-  return { SUMMARY_WEEK_MODE: SUMMARY_WEEK_MODE, summaryTabs: summaryTabs, summaryStats: summaryStats, latestDoneDay: latestDoneDay, summaryView: summaryView, lineChartSvg: lineChartSvg, pieSlices: pieSlices, allocatePct: allocatePct, breakdownLayout: breakdownLayout, breakdownRingSvg: breakdownRingSvg, ringChartSvg: ringChartSvg, prevPeriodLabel: prevPeriodLabel, sleepDebtMin: sleepDebtMin, sleepDebtState: sleepDebtState, sleepDebtWeight: sleepDebtWeight, nightsFromDaily: nightsFromDaily, addYmd: addYmd, USE_COLOR: USE_COLOR, COLORS: COLORS, COLORS_DEBT: COLORS_DEBT, RING_SIZE: RING_SIZE, RING_SW: RING_SW, SLEEP_NEED_MIN: SLEEP_NEED_MIN, SLEEP_DEBT_NIGHTS: SLEEP_DEBT_NIGHTS, niceScale: niceScale, thinRows: thinRows, SUMMARY_PERIODS: SUMMARY_PERIODS, buildSummaryPayload: buildSummaryPayload, validateRange: validateRange, summaryPeriodText: summaryPeriodText, summaryCards: summaryCards, buildFreeePreviewPayload: buildFreeePreviewPayload, freeeExpectOf: freeeExpectOf, buildFreeeConfirmPayload: buildFreeeConfirmPayload, freeeBar: freeeBar, confirmNoticeText: confirmNoticeText, NOTICE: NOTICE, noticeText: noticeText, sendNotice: sendNotice, baseOf: baseOf, buildListPayload: buildListPayload, buildUpdatePayload: buildUpdatePayload, buildCancelPayload: buildCancelPayload, buildPhotoPayload: buildPhotoPayload, buildApplyPayload: buildApplyPayload, KINDS: KINDS, MEAL: MEAL, modeFromUrl: modeFromUrl, validateMeal: validateMeal, buildMealPayload: buildMealPayload, USES: USES, RECEIPT_USES: RECEIPT_USES, LIMITS: LIMITS, todayJst: todayJst, digitsOnly: digitsOnly, yen: yen, saves: saves, fitSize: fitSize,
+  return { SUMMARY_WEEK_MODE: SUMMARY_WEEK_MODE, summaryTabs: summaryTabs, summaryStats: summaryStats, latestDoneDay: latestDoneDay, summaryView: summaryView, lineChartSvg: lineChartSvg, pieSlices: pieSlices, allocatePct: allocatePct, breakdownLayout: breakdownLayout, breakdownRingSvg: breakdownRingSvg, ringChartSvg: ringChartSvg, prevPeriodLabel: prevPeriodLabel, sleepDebtMin: sleepDebtMin, sleepDebtState: sleepDebtState, sleepDebtWeight: sleepDebtWeight, nightsFromDaily: nightsFromDaily, addYmd: addYmd, USE_COLOR: USE_COLOR, COLORS: COLORS, COLORS_DEBT: COLORS_DEBT, RING_SIZE: RING_SIZE, RING_SW: RING_SW, SLEEP_NEED_MIN: SLEEP_NEED_MIN, SLEEP_DEBT_NIGHTS: SLEEP_DEBT_NIGHTS, niceScale: niceScale, thinRows: thinRows, SUMMARY_PERIODS: SUMMARY_PERIODS, buildSummaryPayload: buildSummaryPayload, validateRange: validateRange, summaryPeriodText: summaryPeriodText, fmtFetchedAt: fmtFetchedAt, fetchedLines: fetchedLines, kcalOpen: kcalOpen, summaryCards: summaryCards, buildFreeePreviewPayload: buildFreeePreviewPayload, freeeExpectOf: freeeExpectOf, buildFreeeConfirmPayload: buildFreeeConfirmPayload, freeeBar: freeeBar, confirmNoticeText: confirmNoticeText, NOTICE: NOTICE, noticeText: noticeText, sendNotice: sendNotice, baseOf: baseOf, buildListPayload: buildListPayload, buildUpdatePayload: buildUpdatePayload, buildCancelPayload: buildCancelPayload, buildPhotoPayload: buildPhotoPayload, buildApplyPayload: buildApplyPayload, KINDS: KINDS, MEAL: MEAL, modeFromUrl: modeFromUrl, validateMeal: validateMeal, buildMealPayload: buildMealPayload, USES: USES, RECEIPT_USES: RECEIPT_USES, LIMITS: LIMITS, todayJst: todayJst, digitsOnly: digitsOnly, yen: yen, saves: saves, fitSize: fitSize,
     validate: validate, buildPayload: buildPayload, newRequestId: newRequestId, post: post, resizeImage: resizeImage };
 });

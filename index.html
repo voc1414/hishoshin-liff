@@ -184,8 +184,9 @@
     </form>
   </section>
   <section id="summaryWrap" class="summarywrap" hidden>
-    <div class="subseg" role="tablist" aria-label="期間">
+    <div class="subseg sm-periods" role="tablist" aria-label="期間">
       <button type="button" id="smToday" role="tab" aria-selected="true">今日</button>
+      <button type="button" id="smYesterday" role="tab" aria-selected="false">昨日</button>
       <button type="button" id="smWeek" role="tab" aria-selected="false">今週</button>
       <button type="button" id="smMonth" role="tab" aria-selected="false">今月</button>
       <button type="button" id="smRange" role="tab" aria-selected="false">指定期間</button>
@@ -211,6 +212,7 @@
       <p id="smNote" class="note"></p>
       <p id="smNotice" class="smnotice" hidden></p>
       <div id="smCards"></div>
+      <div id="smFetched" class="smfetched" hidden></div>
       <p id="smIncome" class="sminc" hidden></p>
       <p id="smHint" class="smhint" hidden>リングは内訳です。1周は、睡眠は睡眠時間と睡眠負債の合計、カロリーは摂取（目安）と消費の合計、支出は用途の合計です。必要な睡眠量は約6時間55分です（Ouraアプリの値に合わせた目安）。摂取カロリーとカロリー収支はAIによる推定の目安です。収支は「摂取（目安）－消費」です。今日の消費・摂取は途中の値のため、平均には含めていません。</p>
     </div>
