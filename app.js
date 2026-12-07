@@ -441,19 +441,46 @@
     var tok = idToken();
     if (!tok) { smClear(); $('smNote').textContent = 'ログイン情報を取得できませんでした。LINEのメニューから開き直してください。'; return; }
     var my = ++sm.seq, tab = smTab(), off = sm.offset, key = tab.period + '|' + off + '|' + from + '|' + to;
-    if (off > 0 && sm.cache[key]) { sm.loading = false; renderSummary(sm.cache[key]); return; }
-    sm.loading = true;
-    $('smNote').textContent = '読み込んでいます…'; $('smCards').classList.add('sm-loading');
-    HS.post(CFG.RECEIVER_URL, HS.buildSummaryPayload(tok, tab.period, from, to, { series: true, offset: off })).then(function (r) {
-      if (my !== sm.seq) return;                                                                                // 古い返事は捨てる（期間を切り替えたあと）
-      sm.loading = false; $('smCards').classList.remove('sm-loading');
+    function ask(n) {
+      var k = tab.period + '|' + n + '|' + from + '|' + to;
+      if (n > 0 && sm.cache[k]) return Promise.resolve(sm.cache[k]);
+      return HS.post(CFG.RECEIVER_URL, HS.buildSummaryPayload(tok, tab.period, from, to, { series: true, offset: n })).then(function (res) {
+        if (res && res.ok && n > 0) sm.cache[k] = res;
+        return res;
+      });
+    }
+    function askDebt(end) {
+      var f = HS.addYmd(end, 1 - HS.SLEEP_DEBT_NIGHTS), k = 'range|0|' + f + '|' + end;
+      if (sm.cache[k]) return Promise.resolve(sm.cache[k]);
+      return HS.post(CFG.RECEIVER_URL, HS.buildSummaryPayload(tok, 'range', f, end, { series: true, offset: 0 })).then(function (res) {
+        if (res && res.ok) sm.cache[k] = res;
+        return res;
+      });
+    }
+    function afterCur(r, pr) {
+      if (my !== sm.seq) return;
       if (!(r && r.ok)) {
-        $('smNote').textContent = ''; sm.offset = sm.shown;                                                      // 動けなかったときは、今の表示のまま
+        sm.loading = false; $('smCards').classList.remove('sm-loading');
+        $('smNote').textContent = ''; sm.offset = sm.shown;
         if (!sm.view) smClear();
         smError(r && r.network ? '通信がうまくいきませんでした。もう一度お試しください。' : ((r && r.message) || '読み込めませんでした。')); return;
       }
       if (off > 0) sm.cache[key] = r;
-      renderSummary(r);
+      var end = (r.to && r.today && r.to > r.today) ? r.today : (r.to || HS.todayJst());
+      askDebt(end).then(function (dr) {
+        if (my !== sm.seq) return;
+        sm.loading = false; $('smCards').classList.remove('sm-loading');
+        renderSummary(r, (pr && pr.ok && !pr.beforeFirst) ? pr : null, (dr && dr.ok) ? dr : null);
+      });
+    }
+    sm.loading = true;
+    $('smNote').textContent = '読み込んでいます…'; $('smCards').classList.add('sm-loading');
+    if (off > 0 && sm.cache[key]) {
+      return ask(off + 1).then(function (pr) { afterCur(sm.cache[key], pr); });
+    }
+    Promise.all([ask(off), ask(off + 1)]).then(function (pair) {
+      if (my !== sm.seq) return;
+      afterCur(pair[0], pair[1]);
     });
   }
   function smDrawOld(r) {                                   // series を付けても daily が返らない（古い受け口）。これまでの5枚で出す
@@ -470,21 +497,68 @@
     });
   }
   function smDrawCard(c) {
-    var d = smEl('div', 'smcard' + (c.head.none ? ' muted' : '')); d.setAttribute('data-key', c.key);
-    var h = smEl('h3', null, c.title); if (c.tag) h.appendChild(smEl('span', 'tag', c.tag)); d.appendChild(h);
-    var hd = smEl('div', 'smhead'); if (c.head.label) hd.appendChild(smEl('span', 'smhl', c.head.label));
-    var v = smEl('div', 'val', c.head.value); if (c.head.unit) v.appendChild(smEl('small', null, c.head.unit)); hd.appendChild(v); d.appendChild(hd);
-    var ch = smEl('div', 'smchart'); if (c.chart) ch.innerHTML = c.chart; else { ch.classList.add('empty'); ch.textContent = 'グラフにする日がありません（データなし）'; } d.appendChild(ch);   // SVG は common.js が数字と決まった文字だけから作る
-    if (c.legend && c.legend.length) {
-      var lg = smEl('div', 'smlegend'); c.legend.forEach(function (l) { var sp = smEl('span'); var i = smEl('i', l.dash ? 'dash' : ''); if (l.color) i.style.borderTopColor = l.color; if (!l.dash && l.color) i.style.background = l.color; sp.appendChild(i); sp.appendChild(document.createTextNode(l.text)); lg.appendChild(sp); }); d.appendChild(lg);
+    if (c.layout === 'rings') {
+      var d = smEl('div', 'smcard'); d.setAttribute('data-key', c.key);
+      d.appendChild(smEl('h3', null, c.title));
+      var row = smEl('div', 'rings');
+      (c.rings || []).forEach(function (rg) {
+        var cell = smEl('div', 'ring' + (rg.empty ? ' empty' : '')); cell.setAttribute('data-ring', rg.key);
+        var box = smEl('div', 'ring-svg'); box.innerHTML = rg.svg || '';
+        var inn = smEl('div', 'in'); inn.innerHTML = rg.html || ''; box.appendChild(inn);
+        cell.appendChild(box);
+        var nm = smEl('div', 'name', rg.name || '');
+        if (rg.nameExtra) nm.appendChild(document.createTextNode('（' + rg.nameExtra + '）'));
+        if (rg.tag) nm.appendChild(smEl('span', 'tag', rg.tag));
+        cell.appendChild(nm);
+        row.appendChild(cell);
+      });
+      d.appendChild(row);
+      if (c.ringNote) d.appendChild(smEl('p', 'sub', c.ringNote));
+      $('smCards').appendChild(d); return;
     }
+    if (c.layout === 'detail') {
+      var d2 = smEl('div', 'smcard detail'); d2.setAttribute('data-key', c.key);
+      (c.rows || []).forEach(function (row) {
+        var r = smEl('div', 'r'); r.setAttribute('data-row', row.key || '');
+        var left = smEl('span', 'l');
+        left.appendChild(document.createTextNode(row.label || ''));
+        if (row.tag) left.appendChild(smEl('span', 'tag', row.tag));
+        r.appendChild(left);
+        r.appendChild(smEl('b', null, row.value || ''));
+        if (row.eq) r.appendChild(smEl('div', 'eq', row.eq));
+        if (row.pie && row.pie.length) {
+          var lg = smEl('div', 'exlegs');
+          row.pie.forEach(function (p) {
+            var leg = smEl('div', 'leg');
+            var sw = smEl('span', 'sw'); sw.style.background = p.color || ''; leg.appendChild(sw);
+            var nm = smEl('span', 'name', p.label);
+            if (p.tag) nm.appendChild(smEl('span', 'tag', p.tag));
+            leg.appendChild(nm);
+            leg.appendChild(smEl('b', null, p.text || ''));
+            if (p.state) leg.appendChild(smEl('span', 'state', p.state));
+            if (p.pct != null && !(p.value === 0 && p.state)) leg.appendChild(smEl('span', 'pct', p.pct + '%'));
+            lg.appendChild(leg);
+          });
+          r.appendChild(lg);
+        }
+        d2.appendChild(r);
+      });
+      $('smCards').appendChild(d2); return;
+    }
+    var d = smEl('div', 'smcard' + ((c.head && c.head.none) ? ' muted' : '')); d.setAttribute('data-key', c.key);
+    var h = smEl('h3', null, c.title); if (c.tag) h.appendChild(smEl('span', 'tag', c.tag)); d.appendChild(h);
+    if (c.head) {
+      var hd = smEl('div', 'smhead'); if (c.head.label) hd.appendChild(smEl('span', 'smhl', c.head.label));
+      var v = smEl('div', 'val', c.head.value); if (c.head.unit) v.appendChild(smEl('small', null, c.head.unit)); hd.appendChild(v); d.appendChild(hd);
+    }
+    if (c.chart) { var ch = smEl('div', 'smchart'); ch.innerHTML = c.chart; d.appendChild(ch); }
     if (c.parts && c.parts.length) { var ps = smEl('div', 'smparts'); c.parts.forEach(function (p) { var sp = smEl('span', null, p[0] + ' '); sp.appendChild(smEl('b', null, p[1])); ps.appendChild(sp); }); d.appendChild(ps); }
     (c.notes || []).forEach(function (n) { d.appendChild(smEl('p', 'sub', n)); });
     $('smCards').appendChild(d);
   }
-  function renderSummary(r) {
+  function renderSummary(r, prevR, debtR) {
     $('smNote').textContent = ''; smError(''); $('smCards').classList.remove('sm-loading');
-    var tab = smTab(), v = HS.summaryView(r, tab);
+    var tab = smTab(), v = HS.summaryView(r, tab, prevR, debtR);
     $('smPeriod').textContent = HS.summaryPeriodText(r); show($('smNav'), true);
     if (!v) { sm.view = null; sm.shown = 0; $('smCards').textContent = ''; smDrawOld(r); $('smPrev').disabled = true; $('smNext').disabled = true; show($('smNow'), false); show($('smHint'), false); show($('smNotice'), false); show($('smIncome'), false); $('smNavSub').textContent = ''; return; }
     sm.view = v; sm.shown = v.nav.offset; sm.offset = v.nav.offset;
@@ -494,9 +568,9 @@
     pv.disabled = !v.nav.canPrev; nx.disabled = !v.nav.canNext;
     pv.setAttribute('aria-label', v.nav.prev); nx.setAttribute('aria-label', v.nav.next); pv.title = v.nav.prev; nx.title = v.nav.next;
     show($('smNow'), v.nav.offset > 0);
-    var nt = $('smNotice'); nt.textContent = [v.notice, v.thinNote].filter(Boolean).join('\n'); show(nt, !!nt.textContent);
+    var nt = $('smNotice'); nt.textContent = [v.notice, v.thinNote, v.todayNote].filter(Boolean).join('\n'); show(nt, !!nt.textContent);
     var ic = $('smIncome'); ic.textContent = v.income; show(ic, true);
-    show($('smHint'), true);
+    var hi = $('smHint'); hi.textContent = v.hint || hi.textContent; show(hi, true);
     var box = $('smCards'); box.classList.remove('in-prev', 'in-next');
     if (sm.dir) { void box.offsetWidth; box.classList.add(sm.dir === 'prev' ? 'in-prev' : 'in-next'); sm.dir = ''; }
   }

@@ -132,12 +132,36 @@ button.danger.solid { background:var(--danger); border-color:var(--danger); colo
 .smbody .note:empty { display:none; }
 .smcard { margin:8px 0; padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:var(--card); }
 .smcard h3 { margin:0 0 2px; font-size:14px; font-weight:700; color:var(--sub); display:flex; align-items:center; gap:8px; }
-.smcard .tag { font-size:12px; font-weight:700; padding:1px 8px; border-radius:20px; background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--text); }
+.smcard .tag { display:inline-block; white-space:nowrap; font-size:12px; font-weight:700; padding:1px 8px; border-radius:20px; background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--text); }
 .smcard .val { font-size:26px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1.3; }
 .smcard.muted .val { font-size:20px; font-weight:700; color:var(--sub); }
 .smcard .sub { margin:4px 0 0; font-size:12px; color:var(--sub); white-space:pre-wrap; }
 .smparts { display:flex; flex-wrap:wrap; gap:2px 14px; margin:6px 0 0; font-size:13px; font-variant-numeric:tabular-nums; }
 .smparts span b { font-weight:700; }
+/* まとめ案E：3つのリング（支出は用途の色分け）と数字カード */
+.rings { display:flex; gap:6px; justify-content:space-between; margin:4px 0 8px; }
+.ring { flex:1; min-width:0; text-align:center; }
+.ring-svg { position:relative; width:108px; max-width:100%; height:auto; aspect-ratio:1; margin:0 auto; }
+.ring-svg svg { display:block; width:100%; height:auto; }
+.ring-svg .in { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; font-weight:800; font-size:11px; line-height:1.2; padding:12px; text-align:center; font-variant-numeric:tabular-nums; }
+.ring-svg .in small { font-size:9px; font-weight:800; }
+.ring .name { font-size:12px; font-weight:700; color:var(--sub); margin:6px 0 0; }
+.ring .name .tag { margin-left:4px; vertical-align:1px; }
+.ring.empty .in { font-weight:700; color:var(--sub); }
+.smcard.detail .r { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:10px 0; border-top:1px solid var(--line); font-size:14px; }
+.smcard.detail .r:first-child { border-top:none; }
+.smcard.detail .l { color:var(--sub); min-width:0; flex:1; display:flex; align-items:center; flex-wrap:nowrap; white-space:nowrap; }
+.smcard.detail .r > b { font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; flex:0 0 auto; color:var(--text); }
+.smcard.detail .eq { font-size:12px; color:var(--sub); margin-top:0; flex:1 0 100%; white-space:normal; }
+.exlegs { display:flex; flex-direction:column; gap:4px; margin-top:0; flex:1 0 100%; }
+.exlegs .leg { display:flex; align-items:center; gap:6px; font-size:13px; min-height:24px; color:var(--text); font-variant-numeric:tabular-nums; }
+.exlegs .sw { width:10px; height:10px; border-radius:50%; flex:none; }
+.exlegs .name { flex:1 1 auto; min-width:min-content; display:flex; align-items:center; white-space:nowrap; }
+.exlegs .name .tag { flex:none; margin-left:6px; font-size:11px; padding:1px 6px; }
+.exlegs b { font-weight:700; font-size:14px; white-space:nowrap; flex:none; }
+.exlegs .state { flex:none; font-size:11px; color:var(--sub); white-space:nowrap; }
+.exlegs .pct { color:var(--sub); width:3.2em; text-align:right; flex:none; font-size:12px; }
+
 
 /* まとめ：折れ線（案G）・前後の期間への移動（スワイプと ＜ ＞） */
 .smbody { touch-action:pan-y; }
@@ -162,8 +186,8 @@ button.danger.solid { background:var(--danger); border-color:var(--danger); colo
 .smlegend { display:flex; flex-wrap:wrap; gap:4px 14px; margin:2px 0 0; font-size:12px; color:var(--sub); }
 .smlegend i { display:inline-block; width:14px; height:0; border-top:2.4px solid currentColor; vertical-align:middle; margin-right:5px; border-radius:2px; }
 .smlegend i.dash { border-top-style:dashed; color:#888; }
-.sminc { margin:8px 2px 0; padding:6px 10px; font-size:12px; color:var(--sub); border:1px dashed var(--line); border-radius:10px; }
-.smhint { margin:8px 2px 0; font-size:11px; color:var(--sub); text-align:center; }
+.sminc { margin:10px 2px 0; padding:8px 10px; font-size:12px; color:var(--sub); border:1px dashed var(--line); border-radius:10px; background:transparent; }
+.smhint { margin:14px 2px 0; font-size:11px; color:var(--sub); text-align:center; line-height:1.5; }
 #smCards.sm-loading { opacity:.45; transition:opacity .15s; }
 #smCards { transition:transform .18s ease; }
 @keyframes smInPrev { from { opacity:0; transform:translateX(-28px); } to { opacity:1; transform:none; } }
